@@ -1,0 +1,70 @@
+{
+    "version": "2.0.0",
+    "options": {
+        "env": {
+            "PATH": "C:\\Program Files\\CMake\\bin;C:\\Users\\choyu\\AppData\\Local\\Microsoft\\WinGet\\Links;C:\\Program Files\\Arm\\GNU Toolchain mingw-w64-x86_64-arm-none-eabi\\16.2 rel1\\bin;D:\\stm\\bin;${env:PATH}"
+        }
+    },
+    "tasks": [
+        {
+            "label": "CMake: Configure (Debug)",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--preset",
+                "debug"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Build Firmware",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "${workspaceFolder}/build"
+            ],
+            "dependsOn": [
+                "CMake: Configure (Debug)"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": [
+                "$gcc"
+            ]
+        },
+        {
+            "label": "Clean Build",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "${workspaceFolder}/build",
+                "--target",
+                "clean"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Flash via USB DFU (STM32_Programmer_CLI)",
+            "type": "shell",
+            "command": "STM32_Programmer_CLI",
+            "args": [
+                "-c",
+                "port=USB1",
+                "-w",
+                "${workspaceFolder}/build/fpv_drone.bin",
+                "0x08000000",
+                "-v",
+                "-s",
+                "0x08000000"
+            ],
+            "dependsOn": [
+                "Build Firmware"
+            ],
+            "problemMatcher": []
+        }
+    ]
+}
