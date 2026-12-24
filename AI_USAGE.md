@@ -1,0 +1,49 @@
+# AI Usage & Engineering Ownership Log
+
+This document tracks **what I build and decide myself** vs. **what AI assists with**, along with how AI is used throughout this flight controller project. The primary goal of this repo is hands-on practice in embedded systems, STM32 firmware, and flight control engineering—so AI is used as a research assistant, documentation helper, and code reviewer rather than a replacement for writing and understanding the firmware.
+
+---
+
+## How I Am Using AI in This Project
+
+### AI Role (Assistant / Mentor / Tooling)
+* **Hardware & datasheet research:** Locating official MCU/sensor/radio datasheets, open-source pinout references (Betaflight/ArduPilot targets), and wire-protocol specifications.
+* **Diagrams & documentation:** Generating visual wiring/bus diagrams, organizing reference files, and maintaining markdown documentation.
+* **Concept & architecture explanations:** Comparing flight controller architectures (e.g., Betaflight bare-metal vs. Crazyflie FreeRTOS), pointing out STM32 peripheral gotchas (e.g., 9-bit word length for SBUS 8E2, DMA stream conflicts), and explaining control/DSP theory.
+* **Code review & debugging support:** Reviewing code I write, helping trace register misconfigurations against RM0090 / sensor datasheets, and suggesting bench-test procedures.
+* **Repo & build boilerplate:** Helping with Git setup, `.gitignore`, and non-core scripting when explicitly requested.
+
+### My Role (Firmware Engineer / Project Owner)
+* **Hardware build & verification:** Sourcing parts, soldering, power/continuity checks, smoke-stopper bring-up, radio binding, and physical bench/flight testing.
+* **Firmware design & implementation:** Choosing the software architecture, configuring STM32 peripherals, and writing the flight controller drivers and control loops (IMU, SBUS, ESC PWM/DShot, sensor fusion, PID, failsafe, OSD, VTX).
+* **Validation & tuning:** Verifying signals on hardware (serial logs, OSD output, motor direction/spin tests with props off), tuning PIDs, and owning every line of code flashed to the quadcopter.
+
+---
+
+## Responsibility Breakdown
+
+| Project Area | What I Do | What AI Does |
+| :--- | :--- | :--- |
+| **Hardware Selection & Wiring** | Choose components, design system block diagram, solder & assemble drone | Verify voltage/pin compatibility, flag hardware gotchas (e.g., 4S limit on GS30 ESCs, shared pins) |
+| **Datasheets & Protocols** | Read specs and verify behavior on real hardware | Locate/download official datasheets, summarize register maps and protocol frames |
+| **Firmware Architecture** | Decide language, bare-metal vs. RTOS, module boundaries, and loop rates | Compare reference architectures (Betaflight, Crazyflie, ArduPilot) and trade-offs |
+| **Driver & Control Code** | Write, flash, and own the embedded firmware code | Explain registers, review my code, suggest edge-case fixes when asked |
+| **Bench & Flight Testing** | Run all hardware tests (props off on bench), measure voltages/signals, fly & tune | Suggest structured bring-up steps and troubleshooting checklists |
+| **Documentation & Git** | Review/approve commits, track milestones, maintain project direction | Help format docs, generate diagrams, organize reference folders |
+
+---
+
+## Activity Log
+
+| Date | Milestone / Area | What I Did | What AI Did |
+| :--- | :--- | :--- | :--- |
+| 2026-12-24 | **Hardware & Block Diagram** | Selected and sourced all drone hardware (Matek F405-CTR, 4× Spedix GS30 30A, FrSky XM+, Tramp HV, 5040 props) and created the system block diagram | Identified exact MCU pin mappings from Betaflight/ArduPilot target configs and summarized SBUS, DShot, BLHeli_32 telemetry, AT7456E OSD, and IRC Tramp protocols |
+| 2026-12-24 | **Datasheets & Wiring Diagram** | Requested local datasheets, evaluated/removed unrelated third-party reference schematic, and requested a Matek-specific PDF diagram | Downloaded official MCU/sensor/OSD/ESC/RX datasheets & Matek wiring photos; generated [Matek_F405CTR_Connection_Diagram.pdf](datasheets/flight_controller/Matek_F405CTR_Connection_Diagram.pdf) from verified target configs |
+| 2026-12-24 | **Architecture & Bench Research** | Researched OSD testing, FPV goggle options, and bare-metal vs. RTOS architectures (Betaflight vs. Crazyflie) | Provided AT7456E SPI/internal-sync test procedure, analog goggle options, and Betaflight vs. Crazyflie software architecture comparison |
+| 2026-12-24 | **Repository Setup & Organization** | Created GitHub repo (`Cho-Chong/FpvDrone`), decided datasheet folder organization & tracking policy | Linked workspace (`sha256` git init + remote), organized `datasheets/` into subfolders, documented exact source URLs in [datasheets/README.md](datasheets/README.md), and created this log |
+| *TBD* | **Phase 1: Clock, Blink & Debug UART** | *Write HSE/PLL 168 MHz startup, LED blink (`PB9`), DFU flash, `USART1` logging* | *—* |
+| *TBD* | **Phase 2: MPU-6000 IMU Driver** | *Implement SPI1 driver, gyro/accel reads, bias calibration, `PC3` EXTI* | *—* |
+| *TBD* | **Phase 3: FrSky XM+ SBUS Input** | *Implement `USART2` 100k 8E2 (9-bit) parser & failsafe handling* | *—* |
+| *TBD* | **Phase 4: Spedix GS30 ESC Output** | *Implement `TIM3`/`TIM8` PWM → DShot300/600 + arming logic (props off)* | *—* |
+| *TBD* | **Phase 5: Control Loop & Mixer** | *Implement attitude/rate estimation, PID controller, and quad-X mixer* | *—* |
+| *TBD* | **Phase 6: OSD, ADC, Baro & VTX** | *Implement AT7456E SPI2 OSD, VBAT/CURR ADC, BMP280 I2C1, Tramp HV `TX3`* | *—* |

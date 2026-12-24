@@ -10,4 +10,6 @@ Custom flight controller firmware project for an STM32F405-based 5" FPV quadcopt
 * **Video:** Analog FPV Camera
 
 ## Documentation
-See [datasheets/README.md](datasheets/README.md) for all datasheets, manuals, pinout definitions, source URLs, and the [Matek F405-CTR Connection Diagram](datasheets/flight_controller/Matek_F405CTR_Connection_Diagram.pdf).
+* [datasheets/README.md](datasheets/README.md) — Hardware datasheets, manuals, pinout definitions, and source URLs
+* [Matek F405-CTR Connection Diagram](datasheets/flight_controller/Matek_F405CTR_Connection_Diagram.pdf) — Custom 2-page MCU bus & wiring reference
+* [AI_USAGE.md](AI_USAGE.md) — Log of engineering ownership (what I do vs. how AI assists in this project)
