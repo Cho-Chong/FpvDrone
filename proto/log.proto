@@ -2,6 +2,14 @@ syntax = "proto3";
 
 package drone;
 
+// ---------------------------------------------------------------------------------------------
+// Single source of truth for logged telemetry. These messages are ALSO the in-firmware types:
+//   ImuSample -> Drone::ImuSample (IImu.h)        BaroSample -> Drone::BaroSample (IBarometer.h)
+//   PowerSample -> Drone::PowerSample (IPowerSense.h)  RcSample -> Drone::RcFrame (IRcParser.h)
+//   HealthStatus -> Drone::HealthResult (HealthMonitor.h)
+// so producers fill them once and the logger copies the struct (no field-by-field conversion).
+// ---------------------------------------------------------------------------------------------
+
 enum LogSeverity {
     LOG_SEVERITY_INFO  = 0;
     LOG_SEVERITY_WARN  = 1;
@@ -13,12 +21,90 @@ message TextLog {
     string message       = 2;
 }
 
+message ImuSample {
+    // Normalized IMU reading in FRD (Forward-Right-Down) body frame and SI units
+    repeated float gyro_rads    = 1; // [roll, pitch, yaw] in rad/s (FRD)
+    repeated float accel_mps2   = 2; // [x, y, z] in m/s^2 (FRD, resting Z ~= -9.80665)
+    float          temp_c       = 3; // Die temperature in deg C
+    uint32         timestamp_us = 4;
+    bool           valid        = 5;
+}
+
+message BaroSample {
+    float  pressure_pa    = 1; // Compensated static pressure (Pa)
+    float  temp_c         = 2; // Die temperature (deg C)
+    float  altitude_m     = 3; // Height above power-up ground reference (m, up positive)
+    float  climb_rate_mps = 4; // Filtered vertical speed (m/s, up positive)
+    uint32 timestamp_ms   = 5;
+    bool   valid          = 6;
+}
+
+message PowerSample {
+    float  vbat_v    = 1; // Pack voltage (V)
+    float  current_a = 2; // Instantaneous current draw (A)
+    float  rssi_v    = 3; // Analog RSSI pad voltage (0..3.3 V)
+    float  mah_drawn = 4; // Accumulated capacity consumed (mAh)
+    uint32 raw_vbat  = 5; // Raw 12-bit ADC counts (bench calibration aid)
+    uint32 raw_curr  = 6;
+    uint32 raw_rssi  = 7;
+    bool   valid     = 8;
+}
+
+message RcSample {
+    repeated uint32 channels_us    = 1; // 16 channels, 1000..2000 us
+    uint32          link_quality   = 2; // 0..100 % (CRSF), 0 if unknown
+    sint32          rssi_dbm       = 3; // uplink RSSI (CRSF), 0 if unknown
+    bool            failsafe       = 4; // receiver-declared failsafe / link lost
+    uint32          timestamp_ms   = 5; // arrival time of the frame
+    bool            frame_lost     = 6; // SBUS "frame lost" flag
+    bool            has_link_stats = 7; // link_quality / rssi_dbm are valid (CRSF)
+}
+
+message MotorTelemetry {
+    repeated uint32 dshot_value = 1; // 11-bit DShot value last sent per pad (0 = stop, 1..47 = cmd, 48..2047 = throttle)
+    repeated uint32 rpm         = 2; // Mechanical RPM per logical motor (Bidirectional DShot), 0 if unavailable
+    bool            rpm_valid   = 3;
+    bool            bidirectional = 4;
+    bool            armed       = 5; // MotorManager arm gate
+}
+
+// Debounced safety verdict (bit positions = HealthFault enum in Control/HealthMonitor.h)
+message HealthStatus {
+    uint32 active_faults  = 1; // currently latched fault bitmask (0 = healthy)
+    uint32 newly_set      = 2; // edge bits for one evaluation (consumed as text events; 0 in telemetry)
+    uint32 newly_cleared  = 3; // edge bits for one evaluation (consumed as text events; 0 in telemetry)
+    bool   arm_allowed    = 4;
+    bool   force_disarm   = 5;
+    uint32 cells          = 6; // auto-detected battery cell count (0 = none)
+}
+
+// Runtime / resource health published by HealthTask (task context, 50 Hz)
+message SystemStatus {
+    uint32 uptime_ms             = 1;
+    uint32 fast_loop_ticks       = 2; // cumulative 8 kHz ticks
+    uint32 imu_miss_count        = 3; // cumulative ticks without a fresh IMU sample
+    uint32 loop_max_us           = 4; // worst-case fast-loop execution time since boot
+    uint32 loop_overruns         = 5; // ticks that exceeded the 125 us period
+    uint32 log_dropped           = 6; // packets dropped by the logger ring
+    uint32 log_pending           = 7; // packets queued in the logger ring
+    bool   log_sink_ready        = 8;
+    uint32 free_heap_bytes       = 9;
+    uint32 min_free_heap_bytes   = 10; // low-water mark since boot
+    bool   rx_link_ok            = 11;
+}
+
 message TelemetryFrame {
-    // Barebones starter fields — extend as you bring up IMU, RC, PID, ESC, Baro
-    repeated sint32 gyro_mdps = 1; // [roll, pitch, yaw]
-    repeated sint32 accel_mg  = 2; // [x, y, z]
-    repeated uint32 motor     = 3; // [m1, m2, m3, m4]
-    uint32 vbat_mv            = 4; // battery voltage (mV)
+    // Legacy tags (never reuse): 1,2 = integer gyro_mdps / accel_mg, 3 = motor[4], 7/8 = health_flags / armed
+    reserved 1, 2, 3, 7, 8;
+
+    uint32         vbat_mv = 4;  // battery voltage (mV), kept for older viewers; see power
+    ImuSample      imu     = 5;
+    BaroSample     baro    = 6;
+    RcSample       rc      = 9;
+    MotorTelemetry motors  = 10;
+    HealthStatus   health  = 11;
+    SystemStatus   system  = 12;
+    PowerSample    power   = 13;
 }
 
 message LogPacket {

@@ -3,9 +3,16 @@
 
 #include "Boards/Board.h"
 #include "Control/FastLoop.h"
+#include "Control/MotorManager.h"
+#include "Interfaces/IPowerSense.h"
 #include "Logging/Logger.h"
+#include "Sensors/BaroManager.h"
+#include "Sensors/RcManager.h"
 #include "Sensors/ImuManager.h"
+#include "Tasks/BaroTask.h"
 #include "Tasks/BlinkTask.h"
+#include "Tasks/HealthTask.h"
+#include "Tasks/RcTask.h"
 #include "Tasks/LogTask.h"
 
 namespace
@@ -28,11 +35,32 @@ int main(void)
     Drone::StartLogTask(g_log_ctx, 1U);
     Drone::StartBlinkTask(g_log_ctx, 1U);
 
-    // 4. Initialize board IMU(s) before starting the 8 kHz bare-metal loop
+    // 4. Initialize board sensors (IMU + ADC power sensing) before starting the 8 kHz loop
     if (!Drone::Board::Imu().InitAll())
     {
         Drone::Logger::Instance().Error(0U, "boot: IMU init failed");
     }
+    if (!Drone::Board::Baro().Init())
+    {
+        Drone::Logger::Instance().Warn(0U, "boot: barometer init failed (continuing without baro)");
+    }
+    if (!Drone::Board::Rc().Init())
+    {
+        Drone::Logger::Instance().Error(0U, "boot: RC receiver init failed (arming blocked: no link)");
+    }
+    if (!Drone::Board::PowerSense().Init())
+    {
+        Drone::Logger::Instance().Error(0U, "boot: power sense init failed");
+    }
+    if (!Drone::Board::Motors().Init())
+    {
+        Drone::Logger::Instance().Error(0U, "boot: motor output init failed");
+    }
+
+    // Sensor-rate and safety tasks (priority above Log/Blink so arming checks never starve)
+    Drone::StartBaroTask(2U);
+    Drone::StartRcTask(4U);
+    Drone::StartHealthTask(g_log_ctx, 3U);
 
     // 5. Hard Real-Time Bare-Metal Domain (8 kHz control loop, unmasked by FreeRTOS)
     Drone::InitFastLoop8kHz();

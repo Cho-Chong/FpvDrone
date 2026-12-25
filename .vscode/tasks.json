@@ -7,12 +7,12 @@
     },
     "tasks": [
         {
-            "label": "CMake: Configure (Debug)",
+            "label": "CMake: Configure (Release)",
             "type": "shell",
             "command": "cmake",
             "args": [
                 "--preset",
-                "debug"
+                "release"
             ],
             "problemMatcher": []
         },
@@ -25,7 +25,7 @@
                 "${workspaceFolder}/build"
             ],
             "dependsOn": [
-                "CMake: Configure (Debug)"
+                "CMake: Configure (Release)"
             ],
             "group": {
                 "kind": "build",
@@ -65,6 +65,24 @@
                 "Build Firmware"
             ],
             "problemMatcher": []
+        },
+        {
+            "label": "Run Host Unit & Sim Tests",
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                "${workspaceFolder}/tools/run_host_tests.ps1"
+            ],
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            },
+            "problemMatcher": [
+                "$msCompile"
+            ]
         }
     ]
 }

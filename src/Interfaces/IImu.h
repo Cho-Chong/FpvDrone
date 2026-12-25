@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "log.pb.h"
+
 namespace Drone
 {
 
@@ -23,16 +25,9 @@ enum class ImuOrientation : std::uint8_t
 
 /**
  * Normalized IMU reading in FRD (Forward-Right-Down) body frame and SI units.
- * Control loops only ever consume this struct — never raw sensor LSB counts.
+ * Reuses the Nanopb-generated drone_ImuSample directly (zero conversion/copy to log).
  */
-struct ImuSample
-{
-    float         gyro_rads[3]{0.0f, 0.0f, 0.0f};  // [roll, pitch, yaw] in rad/s (FRD)
-    float         accel_mps2[3]{0.0f, 0.0f, 0.0f}; // [x, y, z] in m/s^2 (FRD, resting Z ~= -9.80665)
-    float         temp_c       = 0.0f;             // Die temperature in deg C
-    std::uint32_t timestamp_us = 0U;
-    bool          valid        = false;
-};
+using ImuSample = drone_ImuSample;
 
 /**
  * Abstract IMU backend interface (implemented by Mpu6000, Icm42688p, Bmi270, etc.).

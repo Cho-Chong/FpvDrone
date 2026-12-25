@@ -13,9 +13,9 @@
         },
         {
             "name": "release",
-            "displayName": "STM32F405 Release",
+            "displayName": "STM32F405 Release (-O2)",
             "generator": "Ninja",
-            "binaryDir": "${sourceDir}/build-release",
+            "binaryDir": "${sourceDir}/build",
             "cacheVariables": {
                 "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/arm-none-eabi.cmake",
                 "CMAKE_BUILD_TYPE": "Release"

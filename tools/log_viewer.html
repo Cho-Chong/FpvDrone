@@ -153,8 +153,14 @@
           <div class="metric"><span>GYRO (°/s)</span><strong id="mGyro">0, 0, 0</strong></div>
           <div class="metric"><span>ACCEL (g)</span><strong id="mAccel">0, 0, 0</strong></div>
           <div class="metric"><span>|ACCEL|</span><strong id="mGnorm">0.00 g</strong></div>
-          <div class="metric" style="grid-column: span 2;"><span>MOTORS [M1..M4]</span><strong id="mMotors">0, 0, 0, 0</strong></div>
+          <div class="metric"><span>MOTORS</span><strong id="mMotors">0, 0, 0, 0</strong></div>
+          <div class="metric"><span>IMU TEMP</span><strong id="mTemp">-- °C</strong></div>
           <div class="metric"><span>VBAT</span><strong id="mVbat">0.00 V</strong></div>
+      <div class="metric"><span>ARMED / ARM OK</span><strong id="mArmed">--</strong></div>
+      <div class="metric"><span>HEALTH</span><strong id="mHealth">--</strong></div>
+      <div class="metric"><span>BARO ALT / CLIMB</span><strong id="mBaro">--</strong></div>
+      <div class="metric"><span>CURRENT</span><strong id="mAmps">--</strong></div>
+      <div class="metric"><span>LOOP MAX / OVERRUNS</span><strong id="mLoop">--</strong></div>
         </div>
       </div>
 
@@ -194,6 +200,17 @@
             </div>
           </div>
           <canvas id="cvAccel" class="scrubbable" width="840" height="145"></canvas>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Barometer Altitude &amp; Climb Rate</span>
+            <div class="legend">
+              <span><i class="dot" style="background:#f59e0b"></i>Altitude (m)</span>
+              <span><i class="dot" style="background:#38bdf8"></i>Climb Rate (m/s)</span>
+            </div>
+          </div>
+          <canvas id="cvBaro" class="scrubbable" width="840" height="130"></canvas>
         </div>
       </div>
     </div>
@@ -290,11 +307,77 @@ function decodeTextLog(u8, start, end) {
   return { severity: SEVERITY_NAMES[severity] || ("UNK(" + severity + ")"), message };
 }
 
+function readFloat32(u8, st, end) {
+  if (st.pos + 4 > end) throw new TruncatedError("Unexpected EOF reading float32");
+  const v = new DataView(u8.buffer, u8.byteOffset + st.pos, 4).getFloat32(0, true);
+  st.pos += 4;
+  return v;
+}
+
+function decodePackedFloats(u8, start, end) {
+  const out = [];
+  const st = { pos: start };
+  while (st.pos + 4 <= end) {
+    out.push(readFloat32(u8, st, end));
+  }
+  return out;
+}
+
+function decodeImuSample(u8, start, end) {
+  const gyro_rads = [];
+  const accel_mps2 = [];
+  let temp_c = null;
+  let timestamp_us = 0;
+  let valid = false;
+  const st = { pos: start };
+  while (st.pos < end) {
+    const tag = readVarint(u8, st, end);
+    const fn = tag >>> 3;
+    const wt = tag & 7;
+    if (fn === 1) {
+      if (wt === 2) {
+        const len = readVarint(u8, st, end);
+        if (st.pos + len > end) throw new TruncatedError("Truncated ImuSample.gyro_rads");
+        gyro_rads.push(...decodePackedFloats(u8, st.pos, st.pos + len));
+        st.pos += len;
+      } else if (wt === 5) {
+        gyro_rads.push(readFloat32(u8, st, end));
+      } else skipField(u8, st, end, wt);
+    } else if (fn === 2) {
+      if (wt === 2) {
+        const len = readVarint(u8, st, end);
+        if (st.pos + len > end) throw new TruncatedError("Truncated ImuSample.accel_mps2");
+        accel_mps2.push(...decodePackedFloats(u8, st.pos, st.pos + len));
+        st.pos += len;
+      } else if (wt === 5) {
+        accel_mps2.push(readFloat32(u8, st, end));
+      } else skipField(u8, st, end, wt);
+    } else if (fn === 3 && wt === 5) {
+      temp_c = readFloat32(u8, st, end);
+    } else if (fn === 4 && wt === 0) {
+      timestamp_us = readVarint(u8, st, end);
+    } else if (fn === 5 && wt === 0) {
+      valid = readVarint(u8, st, end) !== 0;
+    } else {
+      skipField(u8, st, end, wt);
+    }
+  }
+  return {
+    gyro_rads: [gyro_rads[0] || 0, gyro_rads[1] || 0, gyro_rads[2] || 0],
+    accel_mps2: [accel_mps2[0] || 0, accel_mps2[1] || 0, accel_mps2[2] || 0],
+    temp_c,
+    timestamp_us,
+    valid,
+  };
+}
+
 function decodeTelemetry(u8, start, end) {
-  const gyro = [];
-  const accel = [];
+  const legacyGyro = [];
+  const legacyAccel = [];
   const motor = [];
   let vbat_mv = 0;
+  let imu = null;
+  let motors = null, health = null, system = null, power = null, baro = null;
   const st = { pos: start };
   while (st.pos < end) {
     const tag = readVarint(u8, st, end);
@@ -304,19 +387,19 @@ function decodeTelemetry(u8, start, end) {
       if (wt === 2) {
         const len = readVarint(u8, st, end);
         if (st.pos + len > end) throw new TruncatedError("Truncated gyro_mdps");
-        gyro.push(...decodePacked(u8, st.pos, st.pos + len, true));
+        legacyGyro.push(...decodePacked(u8, st.pos, st.pos + len, true));
         st.pos += len;
       } else if (wt === 0) {
-        gyro.push(zigzagDecode(readVarint(u8, st, end)));
+        legacyGyro.push(zigzagDecode(readVarint(u8, st, end)));
       } else skipField(u8, st, end, wt);
     } else if (fn === 2) {
       if (wt === 2) {
         const len = readVarint(u8, st, end);
         if (st.pos + len > end) throw new TruncatedError("Truncated accel_mg");
-        accel.push(...decodePacked(u8, st.pos, st.pos + len, true));
+        legacyAccel.push(...decodePacked(u8, st.pos, st.pos + len, true));
         st.pos += len;
       } else if (wt === 0) {
-        accel.push(zigzagDecode(readVarint(u8, st, end)));
+        legacyAccel.push(zigzagDecode(readVarint(u8, st, end)));
       } else skipField(u8, st, end, wt);
     } else if (fn === 3) {
       if (wt === 2) {
@@ -329,16 +412,145 @@ function decodeTelemetry(u8, start, end) {
       } else skipField(u8, st, end, wt);
     } else if (fn === 4 && wt === 0) {
       vbat_mv = readVarint(u8, st, end);
+    } else if (fn === 5 && wt === 2) {
+      const len = readVarint(u8, st, end);
+      if (st.pos + len > end) throw new TruncatedError("Truncated TelemetryFrame.imu");
+      imu = decodeImuSample(u8, st.pos, st.pos + len);
+      st.pos += len;
+    } else if (wt === 2 && (fn === 6 || fn === 10 || fn === 11 || fn === 12 || fn === 13)) {
+      const len = readVarint(u8, st, end);
+      if (st.pos + len > end) throw new TruncatedError("Truncated TelemetryFrame submessage " + fn);
+      const a = st.pos, b = st.pos + len;
+      if (fn === 6) baro = decodeBaro(u8, a, b);
+      else if (fn === 10) motors = decodeMotors(u8, a, b);
+      else if (fn === 11) health = decodeHealth(u8, a, b);
+      else if (fn === 12) system = decodeSystem(u8, a, b);
+      else power = decodePower(u8, a, b);
+      st.pos += len;
     } else {
       skipField(u8, st, end, wt);
     }
   }
+
+  // Normalize either new SI ImuSample (tag 5) or legacy integer mdps/mg (tags 1, 2) to deg/s and g
+  const G = 9.80665;
+  const gyroDps = imu
+    ? [imu.gyro_rads[0] * RAD2DEG, imu.gyro_rads[1] * RAD2DEG, imu.gyro_rads[2] * RAD2DEG]
+    : [(legacyGyro[0] || 0) / 1000, (legacyGyro[1] || 0) / 1000, (legacyGyro[2] || 0) / 1000];
+  const accelG = imu
+    ? [imu.accel_mps2[0] / G, imu.accel_mps2[1] / G, imu.accel_mps2[2] / G]
+    : [(legacyAccel[0] || 0) / 1000, (legacyAccel[1] || 0) / 1000, (legacyAccel[2] || 0) / 1000];
+
+  // Motor column: Bidirectional-DShot RPM if valid, else last DShot value (new MotorTelemetry), else legacy tag 3
+  let motorOut = [motor[0] || 0, motor[1] || 0, motor[2] || 0, motor[3] || 0];
+  if (motors) {
+    const src = (motors.rpm_valid ? motors.rpm : motors.dshot);
+    motorOut = [src[0] || 0, src[1] || 0, src[2] || 0, src[3] || 0];
+  }
+  const vbat_v = power ? power.vbat_v : vbat_mv / 1000;
+
   return {
-    gyro: [gyro[0] || 0, gyro[1] || 0, gyro[2] || 0],
-    accel: [accel[0] || 0, accel[1] || 0, accel[2] || 0],
-    motor: [motor[0] || 0, motor[1] || 0, motor[2] || 0, motor[3] || 0],
-    vbat_mv
+    gyroDps,
+    accelG,
+    temp_c: imu ? imu.temp_c : null,
+    motor: motorOut,
+    vbat_mv: Math.round(vbat_v * 1000),
+    motors, health, system, power, baro
   };
+}
+
+// ---- Generic nested-message helpers for the telemetry submessages ----
+function forEachField(u8, start, end, cb) {
+  const st = { pos: start };
+  while (st.pos < end) {
+    const tag = readVarint(u8, st, end);
+    const fn = tag >>> 3, wt = tag & 7;
+    if (!cb(fn, wt, st)) skipField(u8, st, end, wt);
+  }
+}
+function readUintList(u8, st, end, wt, arr) {
+  if (wt === 2) {
+    const len = readVarint(u8, st, end);
+    if (st.pos + len > end) throw new TruncatedError("Truncated packed list");
+    arr.push(...decodePacked(u8, st.pos, st.pos + len, false));
+    st.pos += len;
+    return true;
+  }
+  if (wt === 0) { arr.push(readVarint(u8, st, end)); return true; }
+  return false;
+}
+function decodeMotors(u8, start, end) {
+  const m = { dshot: [], rpm: [], rpm_valid: false, bidirectional: false, armed: false };
+  forEachField(u8, start, end, (fn, wt, st) => {
+    if (fn === 1) return readUintList(u8, st, end, wt, m.dshot);
+    if (fn === 2) return readUintList(u8, st, end, wt, m.rpm);
+    if (wt === 0 && fn >= 3 && fn <= 5) {
+      const v = readVarint(u8, st, end) !== 0;
+      if (fn === 3) m.rpm_valid = v; else if (fn === 4) m.bidirectional = v; else m.armed = v;
+      return true;
+    }
+    return false;
+  });
+  return m;
+}
+function decodeHealth(u8, start, end) {
+  const h = { active_faults: 0, arm_allowed: false, force_disarm: false, cells: 0 };
+  forEachField(u8, start, end, (fn, wt, st) => {
+    if (wt !== 0) return false;
+    const v = readVarint(u8, st, end);
+    if (fn === 1) h.active_faults = v >>> 0;
+    else if (fn === 4) h.arm_allowed = v !== 0;
+    else if (fn === 5) h.force_disarm = v !== 0;
+    else if (fn === 6) h.cells = v;
+    return true;
+  });
+  return h;
+}
+function decodeSystem(u8, start, end) {
+  const names = { 1: "uptime_ms", 2: "fast_loop_ticks", 3: "imu_miss_count", 4: "loop_max_us", 5: "loop_overruns",
+    6: "log_dropped", 7: "log_pending", 8: "log_sink_ready", 9: "free_heap_bytes", 10: "min_free_heap_bytes", 11: "rx_link_ok" };
+  const s = {};
+  forEachField(u8, start, end, (fn, wt, st) => {
+    if (wt !== 0 || !names[fn]) return false;
+    s[names[fn]] = readVarint(u8, st, end);
+    return true;
+  });
+  return s;
+}
+function decodePower(u8, start, end) {
+  const p = { vbat_v: 0, current_a: 0, rssi_v: 0 };
+  forEachField(u8, start, end, (fn, wt, st) => {
+    if (wt !== 5 || fn > 3) return false;
+    const v = readFloat32(u8, st, end);
+    if (fn === 1) p.vbat_v = v; else if (fn === 2) p.current_a = v; else p.rssi_v = v;
+    return true;
+  });
+  return p;
+}
+function decodeBaro(u8, start, end) {
+  const b = { pressure_pa: 0, temp_c: 0, altitude_m: 0, climb_rate_mps: 0, timestamp_ms: 0, valid: false };
+  forEachField(u8, start, end, (fn, wt, st) => {
+    if (wt === 5 && fn >= 1 && fn <= 4) {
+      const v = readFloat32(u8, st, end);
+      if (fn === 1) b.pressure_pa = v; else if (fn === 2) b.temp_c = v; else if (fn === 3) b.altitude_m = v; else b.climb_rate_mps = v;
+      return true;
+    }
+    if (wt === 0 && (fn === 5 || fn === 6)) {
+      const v = readVarint(u8, st, end);
+      if (fn === 5) b.timestamp_ms = v; else b.valid = v !== 0;
+      return true;
+    }
+    return false;
+  });
+  return b;
+}
+
+const FAULT_NAMES = ["FASTLOOP_STALL", "IMU_INVALID", "IMU_OVERTEMP", "BATT_ABSENT", "BATT_OVERV", "BATT_LOW", "BATT_CRIT",
+  "OVERCURRENT", "BARO_STALE", "LOG_SINK_DOWN", "LOG_OVERFLOW", "IMU_MOTION", "TILT", "RX_LOST", "RX_FAILSAFE", "LOOP_OVERRUN"];
+function faultList(mask) {
+  const out = [];
+  for (let i = 0; i < FAULT_NAMES.length; i++) if ((mask >>> i) & 1) out.push(FAULT_NAMES[i]);
+  return out;
 }
 
 function decodeLogFile(buffer) {
@@ -346,6 +558,7 @@ function decodeLogFile(buffer) {
   const total = u8.length;
   const st = { pos: 0 };
   const rawTelem = [];
+  const carry = {};
   const textLogs = [];
   let warning = null;
 
@@ -388,6 +601,10 @@ function decodeLogFile(buffer) {
       st.pos = pktEnd;
 
       if (type === "telemetry") {
+        // Slow/low-rate submessages (baro 50 Hz, system 10 Hz, health) hold their last value between updates
+        for (const k of ["system", "baro", "health", "power", "motors"]) {
+          if (payload[k]) carry[k] = payload[k]; else payload[k] = carry[k] || null;
+        }
         rawTelem.push({ ts_us, ...payload });
       } else if (type === "text") {
         textLogs.push({ ts_us, ...payload });
@@ -409,6 +626,7 @@ const DEG2RAD = Math.PI / 180;
 let currentFileName = "";
 let decoded = null;
 let samples = [];
+let altBounds = { hasBaro: false, origin: 0, maxAbs: 0.5 };
 let idx = 0;
 let playing = false;
 let lastFrameTs = 0;
@@ -465,8 +683,8 @@ function computeEstimates(mode) {
   for (let i = 0; i < raw.length; i++) {
     const r = raw[i];
     const t = r.ts_us / 1e6;
-    const gx = r.gyro[0] / 1000, gy = r.gyro[1] / 1000, gz = r.gyro[2] / 1000; // deg/s
-    const ax = r.accel[0] / 1000, ay = r.accel[1] / 1000, az = r.accel[2] / 1000; // g
+    const gx = r.gyroDps[0], gy = r.gyroDps[1], gz = r.gyroDps[2]; // deg/s
+    const ax = r.accelG[0],  ay = r.accelG[1],  az = r.accelG[2];  // g
     const dt = i === 0 ? 0 : Math.min(0.1, Math.max(0, t - raw[i - 1].ts_us / 1e6));
 
     const accNorm = Math.hypot(ax, ay, az);
@@ -525,10 +743,41 @@ function computeEstimates(mode) {
     const e = quatToEulerDeg(q);
     samples.push({
       t, ts_us: r.ts_us, gx, gy, gz, ax, ay, az,
+      temp_c: r.temp_c,
       motor: r.motor, vbat: r.vbat_mv / 1000,
+      armed: r.motors ? r.motors.armed : false,
+      faults: r.health ? r.health.active_faults : 0,
+      arm_allowed: r.health ? r.health.arm_allowed : null,
+      cells: r.health ? r.health.cells : 0,
+      alt: (r.baro && r.baro.valid) ? r.baro.altitude_m : null,
+      climb: (r.baro && r.baro.valid) ? r.baro.climb_rate_mps : null,
+      amps: r.power ? r.power.current_a : null,
+      sys: r.system || null,
       q: [q[0], q[1], q[2], q[3]],
       roll: e.roll, pitch: e.pitch, yaw: e.yaw,
     });
+  }
+
+  // Anchor the starting position (first valid baro reading) as 0.00 m origin
+  // and compute symmetric vertical range so moving up (+) and down (-) are both clear.
+  let origin = null;
+  for (const x of samples) {
+    if (x.alt !== null && x.alt !== undefined) { origin = x.alt; break; }
+  }
+  if (origin !== null) {
+    let maxAbs = 0.5;
+    for (const x of samples) {
+      if (x.alt !== null && x.alt !== undefined) {
+        x.relAlt = x.alt - origin;
+        const a = Math.abs(x.relAlt);
+        if (a > maxAbs) maxAbs = a;
+      } else {
+        x.relAlt = null;
+      }
+    }
+    altBounds = { hasBaro: true, origin, maxAbs };
+  } else {
+    altBounds = { hasBaro: false, origin: 0, maxAbs: 0.5 };
   }
 }
 
@@ -605,33 +854,101 @@ function drawQuad3D(s) {
     return [
       vx + qw * tx + (qy * tz - qz * ty),
       vy + qw * ty + (qz * tx - qx * tz),
-      vz + qw * tz + (qx * ty - qy * tx),
+      vz + qw * tz + (qx * ty - qy * vx),
     ];
   }
+
+  // Map relative altitude (starting position = 0.00 m origin at z = 0) into world NED Z (up = -Z, down = +Z)
+  const hasAlt = s.relAlt !== null && s.relAlt !== undefined && altBounds.hasBaro;
+  const maxAbs = Math.max(0.5, altBounds.maxAbs);
+  const zOrigin = 0.0;
+  // Symmetric travel [-0.95, +0.95] around z = 0 origin plane
+  const altNorm = hasAlt ? Math.max(-1.0, Math.min(1.0, s.relAlt / maxAbs)) : 0.0;
+  const zDrone = hasAlt ? (-altNorm * 0.95) : 0.0;
 
   function project(p) {
     const vx =  p[1] * 0.85 - p[0] * 0.45;
     const vy =  p[2] * 0.85 - p[0] * 0.35 - p[1] * 0.15;
-    const depth = 4.5 - (p[0] * 0.6 + p[1] * 0.4);
-    const scale = 270 / Math.max(1.5, depth);
-    return [W / 2 + vx * scale, H / 2 + vy * scale];
+    const depth = 4.6 - (p[0] * 0.6 + p[1] * 0.4);
+    const scale = 255 / Math.max(1.5, depth);
+    return [W / 2 - 10 + vx * scale, H / 2 + vy * scale];
+  }
+
+  function worldPoint(bodyPt) {
+    const r = rot(bodyPt);
+    return [r[0], r[1], r[2] + zDrone];
   }
 
   function line3d(a, b, color, width) {
-    const p1 = project(rot(a)), p2 = project(rot(b));
+    const p1 = project(worldPoint(a)), p2 = project(worldPoint(b));
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round";
     ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
   }
 
-  // World horizon reference ring
-  ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1;
+  // Origin (0.0 m) reference ring at z = 0
+  ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1.2;
   ctx.beginPath();
   for (let a = 0; a <= 64; a++) {
     const th = (a / 64) * Math.PI * 2;
-    const pt = project([Math.cos(th) * 1.4, Math.sin(th) * 1.4, 0]);
+    const pt = project([Math.cos(th) * 1.4, Math.sin(th) * 1.4, zOrigin]);
     if (a === 0) ctx.moveTo(pt[0], pt[1]); else ctx.lineTo(pt[0], pt[1]);
   }
   ctx.stroke();
+
+  if (hasAlt) {
+    // Origin plane crosshairs + footprint shadow projected onto z = 0
+    const g1 = project([-1.35, 0, zOrigin]), g2 = project([1.35, 0, zOrigin]);
+    const g3 = project([0, -1.35, zOrigin]), g4 = project([0, 1.35, zOrigin]);
+    ctx.strokeStyle = "#172033"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(g1[0], g1[1]); ctx.lineTo(g2[0], g2[1]);
+    ctx.moveTo(g3[0], g3[1]); ctx.lineTo(g4[0], g4[1]); ctx.stroke();
+
+    const L = 0.85;
+    const shadowScale = Math.max(0.55, 1.0 - Math.abs(altNorm) * 0.30);
+    function shadowPt(bodyPt) {
+      const r = rot(bodyPt);
+      return project([r[0] * shadowScale, r[1] * shadowScale, zOrigin]);
+    }
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.70)"; ctx.lineWidth = 4;
+    const s1 = shadowPt([-L, -L, 0]), s2 = shadowPt([L, L, 0]);
+    const s3 = shadowPt([-L,  L, 0]), s4 = shadowPt([L, -L, 0]);
+    ctx.beginPath();
+    ctx.moveTo(s1[0], s1[1]); ctx.lineTo(s2[0], s2[1]);
+    ctx.moveTo(s3[0], s3[1]); ctx.lineTo(s4[0], s4[1]);
+    ctx.stroke();
+
+    // Vertical dashed tether from origin (0,0,0) to drone center (amber = above, cyan = below)
+    const tetherColor = s.relAlt >= 0 ? "#f59e0b" : "#38bdf8";
+    const pOrigin = project([0, 0, zOrigin]);
+    const pDrone  = project([0, 0, zDrone]);
+    ctx.strokeStyle = tetherColor; ctx.lineWidth = 1.6; ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(pOrigin[0], pOrigin[1]); ctx.lineTo(pDrone[0], pDrone[1]); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Right-edge symmetric altitude gauge (-maxAbs .. 0.0m .. +maxAbs)
+    const gx = W - 26, gyTop = 22, gyBot = H - 24, gyMid = (gyTop + gyBot) / 2, ghHalf = (gyBot - gyTop) / 2;
+    ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(gx, gyTop); ctx.lineTo(gx, gyBot); ctx.stroke();
+    // Origin 0.0m tick mark
+    ctx.strokeStyle = "#475569"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(gx - 6, gyMid); ctx.lineTo(gx + 6, gyMid); ctx.stroke();
+    const py = gyMid - altNorm * ghHalf;
+    ctx.strokeStyle = tetherColor; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(gx, gyMid); ctx.lineTo(gx, py); ctx.stroke();
+    ctx.fillStyle = s.relAlt >= 0 ? "#fbbf24" : "#7dd3fc";
+    ctx.beginPath(); ctx.arc(gx, py, 4.5, 0, Math.PI * 2); ctx.fill();
+
+    // Relative altitude & climb HUD badge
+    ctx.fillStyle = s.relAlt >= 0 ? "#fbbf24" : "#7dd3fc";
+    ctx.font = "11px ui-monospace, Consolas, monospace";
+    ctx.fillText(`ΔALT ${s.relAlt >= 0 ? "+" : ""}${s.relAlt.toFixed(2)} m`, 10, 18);
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillText(`V/S  ${s.climb >= 0 ? "+" : ""}${s.climb.toFixed(2)} m/s`, 10, 33);
+    ctx.fillStyle = "#64748b"; ctx.font = "10px ui-monospace, Consolas, monospace";
+    ctx.fillText(`+${maxAbs.toFixed(1)}m`, gx - 38, gyTop + 4);
+    ctx.fillText(` 0.0m`, gx - 38, gyMid + 3);
+    ctx.fillText(`-${maxAbs.toFixed(1)}m`, gx - 38, gyBot + 3);
+  }
 
   // FRD Body Axes
   line3d([0,0,0], [1.28,0,0], "#f43f5e", 2.5); // +X Fwd
@@ -644,7 +961,7 @@ function drawQuad3D(s) {
   line3d([-L,  L, 0], [ L, -L, 0], "#e2e8f0", 5);
 
   // Center FC body
-  const plate = [[0.34,0.22,0],[0.34,-0.22,0],[-0.34,-0.22,0],[-0.34,0.22,0]].map(p => project(rot(p)));
+  const plate = [[0.34,0.22,0],[0.34,-0.22,0],[-0.34,-0.22,0],[-0.34,0.22,0]].map(p => project(worldPoint(p)));
   ctx.fillStyle = "rgba(99, 102, 241, 0.35)";
   ctx.strokeStyle = "#818cf8"; ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -659,7 +976,7 @@ function drawQuad3D(s) {
     { pos: [-L, -L, 0], color: "#94a3b8", label: "RL" },
   ];
   for (const m of motors) {
-    const c = project(rot(m.pos));
+    const c = project(worldPoint(m.pos));
     ctx.beginPath(); ctx.arc(c[0], c[1], 18, 0, Math.PI * 2);
     ctx.fillStyle = m.color + "33"; ctx.fill();
     ctx.strokeStyle = m.color; ctx.lineWidth = 2; ctx.stroke();
@@ -684,7 +1001,7 @@ function renderLogs() {
 }
 
 function renderFrame() {
-  const s = samples[idx] || { t: 0, gx: 0, gy: 0, gz: 0, ax: 0, ay: 0, az: 0, motor: [0,0,0,0], vbat: 0, roll: 0, pitch: 0, yaw: 0 };
+  const s = samples[idx] || { t: 0, gx: 0, gy: 0, gz: 0, ax: 0, ay: 0, az: 0, temp_c: null, motor: [0,0,0,0], vbat: 0, roll: 0, pitch: 0, yaw: 0 };
   document.getElementById("scrubber").value = idx;
   document.getElementById("timeLabel").textContent = s.t.toFixed(3) + "s";
   document.getElementById("mRoll").textContent   = s.roll.toFixed(1) + "°";
@@ -694,7 +1011,14 @@ function renderFrame() {
   document.getElementById("mAccel").textContent  = `${s.ax.toFixed(2)}, ${s.ay.toFixed(2)}, ${s.az.toFixed(2)}`;
   document.getElementById("mGnorm").textContent  = Math.sqrt(s.ax*s.ax + s.ay*s.ay + s.az*s.az).toFixed(2) + " g";
   document.getElementById("mMotors").textContent = s.motor.join(", ");
+  document.getElementById("mTemp").textContent   = (s.temp_c !== null && s.temp_c !== undefined) ? (s.temp_c.toFixed(1) + " °C") : "-- °C";
   document.getElementById("mVbat").textContent   = s.vbat.toFixed(2) + " V";
+  document.getElementById("mArmed").textContent  = (s.armed ? "ARMED" : "disarmed") + " / " + (s.arm_allowed === null || s.arm_allowed === undefined ? "--" : (s.arm_allowed ? "ok" : "BLOCKED"));
+  const fl = faultList(s.faults || 0);
+  document.getElementById("mHealth").textContent = fl.length ? fl.join(" ") : (s.arm_allowed === null || s.arm_allowed === undefined ? "--" : "OK") + (s.cells ? ` (${s.cells}S)` : "");
+  document.getElementById("mBaro").textContent   = s.alt !== null && s.alt !== undefined ? `${s.alt.toFixed(2)} m / ${s.climb.toFixed(2)} m/s` : "--";
+  document.getElementById("mAmps").textContent   = s.amps !== null && s.amps !== undefined ? s.amps.toFixed(1) + " A" : "--";
+  document.getElementById("mLoop").textContent   = s.sys ? `${s.sys.loop_max_us} us / ${s.sys.loop_overruns}` : "--";
 
   drawQuad3D(s);
   drawPlot(document.getElementById("cvOrient"),
@@ -706,6 +1030,10 @@ function renderFrame() {
   drawPlot(document.getElementById("cvAccel"),
     [samples.map(x => x.ax), samples.map(x => x.ay), samples.map(x => x.az)],
     ["#f43f5e", "#22c55e", "#38bdf8"]);
+  drawPlot(document.getElementById("cvBaro"),
+    [samples.map(x => (x.alt !== null && x.alt !== undefined) ? x.alt : 0),
+     samples.map(x => (x.climb !== null && x.climb !== undefined) ? x.climb : 0)],
+    ["#f59e0b", "#38bdf8"]);
 }
 
 function tick(now) {
@@ -813,7 +1141,7 @@ function attachPlotScrub(canvas) {
   window.addEventListener("mousemove", (e) => { if (down) scrubAt(e); });
   window.addEventListener("mouseup",   () => { down = false; });
 }
-["cvOrient", "cvGyro", "cvAccel"].forEach(id => attachPlotScrub(document.getElementById(id)));
+["cvOrient", "cvGyro", "cvAccel", "cvBaro"].forEach(id => attachPlotScrub(document.getElementById(id)));
 
 // Log severity filters
 document.getElementById("logFilters").addEventListener("click", (e) => {
@@ -827,12 +1155,14 @@ document.getElementById("logFilters").addEventListener("click", (e) => {
 // Export CSV
 document.getElementById("btnCsv").onclick = () => {
   if (!samples.length) return;
-  const header = "timestamp_us,roll_deg,pitch_deg,yaw_deg,gyro_x_dps,gyro_y_dps,gyro_z_dps,accel_x_g,accel_y_g,accel_z_g,m1,m2,m3,m4,vbat_v\n";
+  const header = "timestamp_us,roll_deg,pitch_deg,yaw_deg,gyro_x_dps,gyro_y_dps,gyro_z_dps,accel_x_g,accel_y_g,accel_z_g,m1,m2,m3,m4,vbat_v,alt_m,climb_mps\n";
   const body = samples.map(s =>
     `${s.ts_us},${s.roll.toFixed(3)},${s.pitch.toFixed(3)},${s.yaw.toFixed(3)},` +
     `${s.gx.toFixed(3)},${s.gy.toFixed(3)},${s.gz.toFixed(3)},` +
     `${s.ax.toFixed(4)},${s.ay.toFixed(4)},${s.az.toFixed(4)},` +
-    `${s.motor[0]},${s.motor[1]},${s.motor[2]},${s.motor[3]},${s.vbat.toFixed(3)}`
+    `${s.motor[0]},${s.motor[1]},${s.motor[2]},${s.motor[3]},${s.vbat.toFixed(3)},` +
+    `${s.alt !== null && s.alt !== undefined ? s.alt.toFixed(3) : ""},` +
+    `${s.climb !== null && s.climb !== undefined ? s.climb.toFixed(3) : ""}`
   ).join("\n");
   const blob = new Blob([header + body], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");

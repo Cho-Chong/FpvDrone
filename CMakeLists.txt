@@ -32,7 +32,7 @@ target_compile_options(freertos_config INTERFACE
     ${MCU_FLAGS}
     -ffunction-sections
     -fdata-sections
-    $<$<CONFIG:Debug>:-O0 -g3>
+    $<$<CONFIG:Debug>:-Og -g3>
     $<$<CONFIG:Release>:-O2 -g>
 )
 
@@ -70,7 +70,7 @@ target_compile_options(fatfs PRIVATE
     ${MCU_FLAGS}
     -ffunction-sections
     -fdata-sections
-    $<$<CONFIG:Debug>:-O0 -g3>
+    $<$<CONFIG:Debug>:-Og -g3>
     $<$<CONFIG:Release>:-O2 -g>
 )
 
@@ -94,7 +94,7 @@ target_compile_options(nanopb PRIVATE
     ${MCU_FLAGS}
     -ffunction-sections
     -fdata-sections
-    $<$<CONFIG:Debug>:-O0 -g3>
+    $<$<CONFIG:Debug>:-Og -g3>
     $<$<CONFIG:Release>:-O2 -g>
 )
 
@@ -124,11 +124,16 @@ set(DRONE_BOARD "MatekF405Ctr" CACHE STRING "Target flight controller board (e.g
 if(DRONE_BOARD STREQUAL "MatekF405Ctr")
     set(BOARD_SOURCES
         src/Boards/MatekF405Ctr/BoardMatekF405Ctr.cpp
+        src/Hal/Stm32f4/AdcPowerSense.cpp
+        src/Hal/Stm32f4/BitbangDShot.cpp
+        src/Hal/Stm32f4/ExtiTrigger.cpp
         src/Hal/Stm32f4/FastLoopTimer.cpp
         src/Hal/Stm32f4/GpioLed.cpp
+        src/Hal/Stm32f4/I2c1.cpp
         src/Hal/Stm32f4/Spi1Dma.cpp
         src/Hal/Stm32f4/Spi3Dma.cpp
         src/Hal/Stm32f4/SystemClock.cpp
+        src/Hal/Stm32f4/UartRxDma.cpp
         third_party/cmsis/device/source/system_stm32f4xx.c
         third_party/cmsis/device/source/startup_stm32f405xx.s
     )
@@ -145,14 +150,23 @@ endif()
 add_executable(${TARGET_NAME}.elf
     src/main.cpp
     src/Control/FastLoop.cpp
+    src/Control/HealthMonitor.cpp
+    src/Control/MotorManager.cpp
+    src/Drivers/Bmp280.cpp
     src/Drivers/Mpu6000.cpp
     src/Drivers/SdCardSpi.cpp
     src/Logging/DiskIo.cpp
     src/Logging/Logger.cpp
     src/Logging/SdLogSink.cpp
+    src/Platform/PlatformFreeRtos.cpp
+    src/Sensors/BaroManager.cpp
     src/Sensors/ImuManager.cpp
+    src/Sensors/RcManager.cpp
+    src/Tasks/BaroTask.cpp
     src/Tasks/BlinkTask.cpp
+    src/Tasks/HealthTask.cpp
     src/Tasks/LogTask.cpp
+    src/Tasks/RcTask.cpp
     ${BOARD_SOURCES}
     ${PROTO_GEN_C}
 )
@@ -176,7 +190,7 @@ target_compile_options(${TARGET_NAME}.elf PRIVATE
     -ffunction-sections
     -fdata-sections
     $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti -fno-threadsafe-statics>
-    $<$<CONFIG:Debug>:-O0 -g3>
+    $<$<CONFIG:Debug>:-Og -g3>
     $<$<CONFIG:Release>:-O2 -g>
 )
 

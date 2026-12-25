@@ -69,3 +69,6 @@ Testing/
 
 # Local flash backups
 backups/
+
+# Host test build
+build_tests/
