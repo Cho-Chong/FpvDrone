@@ -1,7 +1,69 @@
 #include "Logging/SdLogSink.h"
 
+#include "FreeRTOS.h"
+#include "task.h"
+
+#include "Logging/Logger.h"
+
 namespace Drone
 {
+
+namespace
+{
+std::uint32_t GetLogTimestampUs() noexcept
+{
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING)
+    {
+        return static_cast<std::uint32_t>(xTaskGetTickCount()) * 1000U;
+    }
+    return 0U;
+}
+
+char HexNibble(std::uint8_t v) noexcept
+{
+    v &= 0x0FU;
+    return static_cast<char>(v < 10U ? ('0' + v) : ('A' + (v - 10U)));
+}
+
+void LogFResult(drone_LogSeverity sev, const char* prefix, FRESULT res) noexcept
+{
+    char buf[96];
+    std::size_t n = 0U;
+    while (prefix[n] != '\0' && n < (sizeof(buf) - 6U))
+    {
+        buf[n] = prefix[n];
+        ++n;
+    }
+    const auto code = static_cast<std::uint8_t>(res);
+    buf[n++] = '0';
+    buf[n++] = 'x';
+    buf[n++] = HexNibble(static_cast<std::uint8_t>(code >> 4U));
+    buf[n++] = HexNibble(code);
+    buf[n]   = '\0';
+
+    Logger::Instance().LogText(sev, GetLogTimestampUs(), {buf, n});
+}
+
+void LogOpenedFile(const char* filename) noexcept
+{
+    constexpr const char kPrefix[] = "sd_sink: opened ";
+    char buf[48];
+    std::size_t n = 0U;
+    while (kPrefix[n] != '\0' && n < sizeof(buf) - 1U)
+    {
+        buf[n] = kPrefix[n];
+        ++n;
+    }
+    std::size_t j = 0U;
+    while (filename[j] != '\0' && n < sizeof(buf) - 1U)
+    {
+        buf[n++] = filename[j++];
+    }
+    buf[n] = '\0';
+
+    Logger::Instance().Info(GetLogTimestampUs(), {buf, n});
+}
+} // namespace
 
 SdLogSink::~SdLogSink()
 {
@@ -33,12 +95,15 @@ bool SdLogSink::Init()
     if (!mounted_)
     {
         // Mount immediately (opt = 1) so missing/unready cards fail fast
-        if (f_mount(&fs_, "", 1) != FR_OK)
+        const FRESULT mount_res = f_mount(&fs_, "", 1);
+        if (mount_res != FR_OK)
         {
+            LogFResult(drone_LogSeverity_LOG_SEVERITY_ERROR, "sd_sink: f_mount failed, FR=", mount_res);
             mounted_ = false;
             return false;
         }
         mounted_ = true;
+        Logger::Instance().Info(GetLogTimestampUs(), "sd_sink: FAT32 mounted ok");
     }
 
     return OpenNextFile();
@@ -67,18 +132,22 @@ bool SdLogSink::OpenNextFile()
             if (open_res == FR_OK)
             {
                 file_open_ = true;
+                LogOpenedFile(filename_);
                 return true;
             }
+            LogFResult(drone_LogSeverity_LOG_SEVERITY_ERROR, "sd_sink: f_open failed, FR=", open_res);
             return false;
         }
         if (stat_res != FR_OK)
         {
             // Card error / unmounted
+            LogFResult(drone_LogSeverity_LOG_SEVERITY_ERROR, "sd_sink: f_stat failed, FR=", stat_res);
             mounted_ = false;
             return false;
         }
     }
 
+    Logger::Instance().Error(GetLogTimestampUs(), "sd_sink: log slots LOG000-LOG999 full");
     return false;
 }
 

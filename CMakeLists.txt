@@ -118,21 +118,47 @@ add_custom_command(
     VERBATIM
 )
 
+# --- Board Support Package Selection ---
+set(DRONE_BOARD "MatekF405Ctr" CACHE STRING "Target flight controller board (e.g. MatekF405Ctr)")
+
+if(DRONE_BOARD STREQUAL "MatekF405Ctr")
+    set(BOARD_SOURCES
+        src/Boards/MatekF405Ctr/BoardMatekF405Ctr.cpp
+        src/Hal/Stm32f4/FastLoopTimer.cpp
+        src/Hal/Stm32f4/GpioLed.cpp
+        src/Hal/Stm32f4/Spi1Dma.cpp
+        src/Hal/Stm32f4/Spi3Dma.cpp
+        src/Hal/Stm32f4/SystemClock.cpp
+        third_party/cmsis/device/source/system_stm32f4xx.c
+        third_party/cmsis/device/source/startup_stm32f405xx.s
+    )
+    set(BOARD_COMPILE_DEFINITIONS
+        STM32F405xx
+        HSE_VALUE=8000000U
+    )
+    set(LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/linker/STM32F405RGTx_FLASH.ld")
+else()
+    message(FATAL_ERROR "Unsupported DRONE_BOARD: ${DRONE_BOARD}")
+endif()
+
 # --- Flight Controller Firmware Target ---
 add_executable(${TARGET_NAME}.elf
     src/main.cpp
-    src/Hal/Spi3Dma.cpp
+    src/Control/FastLoop.cpp
+    src/Drivers/Mpu6000.cpp
     src/Drivers/SdCardSpi.cpp
     src/Logging/DiskIo.cpp
+    src/Logging/Logger.cpp
     src/Logging/SdLogSink.cpp
+    src/Sensors/ImuManager.cpp
+    src/Tasks/BlinkTask.cpp
+    src/Tasks/LogTask.cpp
+    ${BOARD_SOURCES}
     ${PROTO_GEN_C}
-    third_party/cmsis/device/source/system_stm32f4xx.c
-    third_party/cmsis/device/source/startup_stm32f405xx.s
 )
 
 target_compile_definitions(${TARGET_NAME}.elf PRIVATE
-    STM32F405xx
-    HSE_VALUE=8000000U
+    ${BOARD_COMPILE_DEFINITIONS}
 )
 
 target_include_directories(${TARGET_NAME}.elf PRIVATE
@@ -159,8 +185,6 @@ target_link_libraries(${TARGET_NAME}.elf PRIVATE
     fatfs
     nanopb
 )
-
-set(LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/linker/STM32F405RGTx_FLASH.ld")
 
 target_link_options(${TARGET_NAME}.elf PRIVATE
     ${MCU_FLAGS}

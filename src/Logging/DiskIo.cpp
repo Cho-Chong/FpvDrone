@@ -1,66 +1,92 @@
-/* FatFs low-level disk I/O bridge -> Drone::SdCardSpi (SPI3 + DMA1) */
+#include "Logging/FatFsDisk.h"
 
-#include "Drivers/SdCardSpi.h"
+#include <cstdint>
+
+#include "Interfaces/IBlockDevice.h"
 
 extern "C" {
-#include "ff.h"
-#include "diskio.h"
+#include <ff.h>
+#include <diskio.h>
+}
+
+namespace Drone::DiskIo
+{
+
+namespace
+{
+IBlockDevice* g_block_device = nullptr;
+}
+
+void RegisterBlockDevice(IBlockDevice* device) noexcept
+{
+    g_block_device = device;
+}
+
+} // namespace Drone::DiskIo
+
+extern "C" {
 
 DSTATUS disk_status(BYTE pdrv)
 {
-    if (pdrv != 0U)
+    if (pdrv != 0 || Drone::DiskIo::g_block_device == nullptr)
     {
         return STA_NOINIT;
     }
-    return Drone::SdCardSpi::Instance().IsInitialized() ? 0U : STA_NOINIT;
+    return Drone::DiskIo::g_block_device->IsInitialized() ? 0 : STA_NOINIT;
 }
 
 DSTATUS disk_initialize(BYTE pdrv)
 {
-    if (pdrv != 0U)
+    if (pdrv != 0 || Drone::DiskIo::g_block_device == nullptr)
     {
         return STA_NOINIT;
     }
-    return Drone::SdCardSpi::Instance().Init() ? 0U : STA_NOINIT;
+    return Drone::DiskIo::g_block_device->Init() ? 0 : STA_NOINIT;
 }
 
 DRESULT disk_read(BYTE pdrv, BYTE* buff, LBA_t sector, UINT count)
 {
-    if (pdrv != 0U || count == 0U)
+    if (pdrv != 0 || buff == nullptr || count == 0 || Drone::DiskIo::g_block_device == nullptr)
     {
         return RES_PARERR;
     }
-    if (!Drone::SdCardSpi::Instance().IsInitialized())
+    if (!Drone::DiskIo::g_block_device->IsInitialized())
     {
         return RES_NOTRDY;
     }
-    return Drone::SdCardSpi::Instance().ReadSectors(buff, static_cast<std::uint32_t>(sector), count)
+    return Drone::DiskIo::g_block_device->ReadSectors(
+               buff,
+               static_cast<std::uint32_t>(sector),
+               static_cast<std::uint32_t>(count))
                ? RES_OK
                : RES_ERROR;
 }
 
 DRESULT disk_write(BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count)
 {
-    if (pdrv != 0U || count == 0U)
+    if (pdrv != 0 || buff == nullptr || count == 0 || Drone::DiskIo::g_block_device == nullptr)
     {
         return RES_PARERR;
     }
-    if (!Drone::SdCardSpi::Instance().IsInitialized())
+    if (!Drone::DiskIo::g_block_device->IsInitialized())
     {
         return RES_NOTRDY;
     }
-    return Drone::SdCardSpi::Instance().WriteSectors(buff, static_cast<std::uint32_t>(sector), count)
+    return Drone::DiskIo::g_block_device->WriteSectors(
+               buff,
+               static_cast<std::uint32_t>(sector),
+               static_cast<std::uint32_t>(count))
                ? RES_OK
                : RES_ERROR;
 }
 
 DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void* buff)
 {
-    if (pdrv != 0U)
+    if (pdrv != 0 || Drone::DiskIo::g_block_device == nullptr)
     {
         return RES_PARERR;
     }
-    if (!Drone::SdCardSpi::Instance().IsInitialized())
+    if (!Drone::DiskIo::g_block_device->IsInitialized())
     {
         return RES_NOTRDY;
     }
@@ -68,12 +94,18 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void* buff)
     switch (cmd)
     {
         case CTRL_SYNC:
-            return Drone::SdCardSpi::Instance().Sync() ? RES_OK : RES_ERROR;
+            return Drone::DiskIo::g_block_device->Sync() ? RES_OK : RES_ERROR;
         case GET_SECTOR_SIZE:
-            *static_cast<WORD*>(buff) = 512U;
+            if (buff != nullptr)
+            {
+                *static_cast<WORD*>(buff) = 512U;
+            }
             return RES_OK;
         case GET_BLOCK_SIZE:
-            *static_cast<DWORD*>(buff) = 1U;
+            if (buff != nullptr)
+            {
+                *static_cast<DWORD*>(buff) = 1U;
+            }
             return RES_OK;
         default:
             return RES_PARERR;

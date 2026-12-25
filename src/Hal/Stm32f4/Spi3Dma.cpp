@@ -1,11 +1,9 @@
-#include "Hal/Spi3Dma.h"
-
-#include "stm32f4xx.h"
+#include "Hal/Stm32f4/Spi3Dma.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
 
-namespace Drone
+namespace Drone::Hal::Stm32f4
 {
 
 namespace
@@ -16,7 +14,18 @@ constexpr std::uint8_t  kDummyTxByte    = 0xFFU;
 
 // Static SRAM locations for non-incrementing DMA transfers (never in CCMRAM)
 std::uint8_t g_dummy_rx = 0U;
-const std::uint8_t g_dummy_tx = kDummyTxByte;
+std::uint8_t g_dummy_tx = kDummyTxByte;
+
+Spi3Dma* g_active_spi3 = nullptr;
+
+void EnableGpioClock(const GPIO_TypeDef* port) noexcept
+{
+    if (port == GPIOA)      { RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN; }
+    else if (port == GPIOB) { RCC->AHB1ENR |= RCC_AHB1ENR_GPIOBEN; }
+    else if (port == GPIOC) { RCC->AHB1ENR |= RCC_AHB1ENR_GPIOCEN; }
+    else if (port == GPIOD) { RCC->AHB1ENR |= RCC_AHB1ENR_GPIODEN; }
+    else if (port == GPIOE) { RCC->AHB1ENR |= RCC_AHB1ENR_GPIOEEN; }
+}
 
 void ConfigGpioAf6(GPIO_TypeDef* port, std::uint8_t pin, bool pull_up) noexcept
 {
@@ -40,10 +49,9 @@ void DisableDmaStream(DMA_Stream_TypeDef* stream) noexcept
 }
 } // namespace
 
-Spi3Dma& Spi3Dma::Instance() noexcept
+Spi3Dma::Spi3Dma(const Spi3Config& config) noexcept
+    : config_(config)
 {
-    static Spi3Dma instance;
-    return instance;
 }
 
 void Spi3Dma::Init() noexcept
@@ -53,22 +61,29 @@ void Spi3Dma::Init() noexcept
         return;
     }
 
-    // 1. Enable peripheral clocks: GPIOB, GPIOC, DMA1, SPI3
-    RCC->AHB1ENR |= RCC_AHB1ENR_GPIOBEN | RCC_AHB1ENR_GPIOCEN | RCC_AHB1ENR_DMA1EN;
+    g_active_spi3 = this;
+
+    // 1. Enable peripheral clocks for configured GPIO ports, DMA1, and SPI3
+    EnableGpioClock(config_.sck_port);
+    EnableGpioClock(config_.miso_port);
+    EnableGpioClock(config_.mosi_port);
+    EnableGpioClock(config_.cs_port);
+    RCC->AHB1ENR |= RCC_AHB1ENR_DMA1EN;
     RCC->APB1ENR |= RCC_APB1ENR_SPI3EN;
     (void)RCC->APB1ENR;
 
-    // 2. Configure PC1 as SDCARD_CS (push-pull output, idle HIGH)
-    GPIOC->BSRR = (1U << 1U); // Drive HIGH before enabling output
-    GPIOC->MODER   = (GPIOC->MODER   & ~(0x3U << (1U * 2U))) | (0x1U << (1U * 2U));
-    GPIOC->OTYPER &= ~(1U << 1U);
-    GPIOC->OSPEEDR = (GPIOC->OSPEEDR & ~(0x3U << (1U * 2U))) | (0x2U << (1U * 2U));
-    GPIOC->PUPDR   = (GPIOC->PUPDR   & ~(0x3U << (1U * 2U)));
+    // 2. Configure CS pin as push-pull output, idle HIGH before enabling output
+    const std::uint32_t cs_shift2 = static_cast<std::uint32_t>(config_.cs_pin) * 2U;
+    config_.cs_port->BSRR    = (1U << config_.cs_pin);
+    config_.cs_port->MODER   = (config_.cs_port->MODER   & ~(0x3U << cs_shift2)) | (0x1U << cs_shift2);
+    config_.cs_port->OTYPER &= ~(1U << config_.cs_pin);
+    config_.cs_port->OSPEEDR = (config_.cs_port->OSPEEDR & ~(0x3U << cs_shift2)) | (0x2U << cs_shift2);
+    config_.cs_port->PUPDR   = (config_.cs_port->PUPDR   & ~(0x3U << cs_shift2));
 
-    // 3. Configure PB3 (SCK), PB4 (MISO + pull-up), PB5 (MOSI) as AF6 (SPI3)
-    ConfigGpioAf6(GPIOB, 3U, false);
-    ConfigGpioAf6(GPIOB, 4U, true);
-    ConfigGpioAf6(GPIOB, 5U, false);
+    // 3. Configure SCK, MISO, MOSI as AF6 (SPI3)
+    ConfigGpioAf6(config_.sck_port,  config_.sck_pin,  false);
+    ConfigGpioAf6(config_.miso_port, config_.miso_pin, config_.miso_pull_up);
+    ConfigGpioAf6(config_.mosi_port, config_.mosi_pin, false);
 
     // 4. Configure SPI3: Master, Mode 0 (CPOL=0, CPHA=0), 8-bit, MSB-first, software NSS, slow clock
     SPI3->CR1 = 0U;
@@ -110,12 +125,12 @@ void Spi3Dma::SetFastClock() noexcept
 
 void Spi3Dma::CsLow() noexcept
 {
-    GPIOC->BSRR = (1U << (1U + 16U));
+    config_.cs_port->BSRR = (1U << (config_.cs_pin + 16U));
 }
 
 void Spi3Dma::CsHigh() noexcept
 {
-    GPIOC->BSRR = (1U << 1U);
+    config_.cs_port->BSRR = (1U << config_.cs_pin);
 }
 
 std::uint8_t Spi3Dma::TransferByte(std::uint8_t tx) noexcept
@@ -131,17 +146,10 @@ std::uint8_t Spi3Dma::TransferByte(std::uint8_t tx) noexcept
     return *reinterpret_cast<volatile std::uint8_t*>(&SPI3->DR);
 }
 
-bool Spi3Dma::ReadBlockDma(std::uint8_t* dst, std::size_t len) noexcept
-{
-    return RunDmaTransfer(nullptr, dst, len);
-}
-
-bool Spi3Dma::WriteBlockDma(const std::uint8_t* src, std::size_t len) noexcept
-{
-    return RunDmaTransfer(src, nullptr, len);
-}
-
-bool Spi3Dma::RunDmaTransfer(const std::uint8_t* tx_buf, std::uint8_t* rx_buf, std::size_t len) noexcept
+bool Spi3Dma::TransferBlockDma(
+    const std::uint8_t* tx_buf,
+    std::uint8_t* rx_buf,
+    std::size_t len) noexcept
 {
     if (!initialized_ || len == 0U || len > 65535U)
     {
@@ -253,9 +261,12 @@ void Spi3Dma::HandleRxDmaIrq() noexcept
     }
 }
 
-} // namespace Drone
+} // namespace Drone::Hal::Stm32f4
 
 extern "C" void DMA1_Stream2_IRQHandler(void)
 {
-    Drone::Spi3Dma::Instance().HandleRxDmaIrq();
+    if (Drone::Hal::Stm32f4::g_active_spi3 != nullptr)
+    {
+        Drone::Hal::Stm32f4::g_active_spi3->HandleRxDmaIrq();
+    }
 }
