@@ -66,3 +66,7 @@ Organized reference documentation for this custom **STM32F405** FPV quadcopter f
 | [IRC_Tramp_Betaflight_vtx_tramp.c](vtx/IRC_Tramp_Betaflight_vtx_tramp.c) | Reference C implementation of the 16-byte 9600-baud half-duplex IRC Tramp VTX telemetry protocol | Betaflight Repo (GPLv3) — `https://github.com/betaflight/betaflight/blob/master/src/main/io/vtx_tramp.c` |
 
 * **Operator's Manual (online viewer):** The Tramp HV manual PDF host blocks automated downloads (`HTTP 403`), so view/download it manually in a browser at `https://www.manualslib.com/manual/1464920/Immersionrc-Tramp-Hv.html`.
+
+### MicroSD Card (SPI3 Blackbox Protocol References)
+* **Local Spec PDF:** [Part1PhysicalLayerSimplifiedSpecificationVer9.10Fin_20231201.pdf](Part1PhysicalLayerSimplifiedSpecificationVer9.10Fin_20231201.pdf) — SD Association Physical Layer Simplified Specification v9.10 (Ch. 7: SPI Mode — command set, `R1`/`R3`/`R7` responses, and block read/write timing). Source: `https://www.sdcard.org/downloads/pls/`
+* **ChaN — How to Use MMC/SDC:** `https://elm-chan.org/docs/mmc/mmc_e.html` — Practical SD-over-SPI guide (init flowchart, `CMD0/8/ACMD41/58/17/24`, tokens, CRC, timing) by the author of FatFs.

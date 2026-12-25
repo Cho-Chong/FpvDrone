@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flight Controller Control Loop Diagrams — Matek F405-CTR</title>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --card-border: #e2e8f0;
+      --border: #cbd5e1;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #f1f5f9;
+      --secondary-foreground: #0f172a;
+      --success: #059669;
+      --error: #dc2626;
+      --chart-1: #2563eb;
+      --chart-2: #059669;
+      --chart-3: #d97706;
+      --chart-4: #7c3aed;
+    }
+    [data-theme="dark"] {
+      --background: #0b1120;
+      --card: #111827;
+      --card-border: #1f2937;
+      --border: #334155;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+      --secondary: #1e293b;
+      --secondary-foreground: #e2e8f0;
+      --success: #10b981;
+      --error: #f87171;
+      --chart-1: #60a5fa;
+      --chart-2: #34d399;
+      --chart-3: #fbbf24;
+      --chart-4: #a78bfa;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      background: var(--background);
+      color: var(--foreground);
+      min-height: 100vh;
+      padding: 20px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+    h2 { font-size: 15px; font-weight: 700; }
+    h3 { font-size: 14px; font-weight: 700; }
+    .muted { color: var(--muted-foreground); font-size: 12px; }
+    .mono { font-family: "Cascadia Code", Consolas, "Courier New", monospace; }
+    .header-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      font-size: 12px; padding: 4px 10px; border-radius: 6px;
+      background: var(--card); border: 1px solid var(--border); color: var(--muted-foreground);
+    }
+    .btn {
+      font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--secondary); color: var(--secondary-foreground);
+      cursor: pointer; transition: opacity 0.15s ease;
+    }
+    .btn:hover { opacity: 0.88; }
+
+    nav.tabs { display: flex; gap: 8px; overflow-x: auto; white-space: nowrap; padding-bottom: 2px; }
+    .tab-btn {
+      font-size: 12px; font-weight: 600; padding: 8px 14px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--card); color: var(--foreground);
+      cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .tab-btn.active {
+      background: var(--primary); color: var(--primary-foreground); border-color: var(--primary);
+    }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    }
+    .card-hdr {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 12px;
+    }
+    .card-hdr.bordered { padding-bottom: 10px; border-bottom: 1px solid var(--card-border); }
+    .svg-scroll { width: 100%; overflow-x: auto; padding-bottom: 4px; }
+    .svg-wrap { min-width: 820px; }
+    .svg-wrap svg { width: 100%; height: auto; display: block; }
+
+    .svg-block { cursor: pointer; transition: opacity 0.15s ease; }
+    .svg-block:hover { opacity: 0.9; }
+    .svg-block.selected rect.box-bg { stroke-width: 3.2; }
+
+    .badge {
+      font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px;
+      background: var(--primary); color: var(--primary-foreground);
+    }
+    .insp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; font-size: 12.5px; }
+    .sub-box {
+      padding: 12px; border-radius: 8px; background: var(--background); border: 1px solid var(--card-border);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .sub-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted-foreground); }
+
+    .mixer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: center; }
+    .slider-row { display: flex; flex-direction: column; gap: 4px; font-size: 12px; margin-bottom: 10px; }
+    .slider-top { display: flex; justify-content: space-between; font-weight: 600; }
+    input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+    .eq-box {
+      padding: 10px 12px; border-radius: 8px; background: var(--background);
+      border: 1px solid var(--card-border); font-size: 12px; line-height: 1.6;
+    }
+    .quad-wrap { display: flex; justify-content: center; }
+    .quad-wrap svg { width: 100%; max-width: 360px; height: auto; }
+    .hidden { display: none; }
+
+    @media (max-width: 800px) {
+      .insp-grid { grid-template-columns: 1fr; }
+      .mixer-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>FPV Flight Controller Control Loops</h1>
+        <p class="muted" style="margin-top:3px;">
+          Interactive architecture guide for Matek F405-CTR (STM32F405 + MPU-6000 + FrSky XM+ + 4× Spedix GS30). Click any block to inspect its inputs, outputs, math, and hardware pins.
+        </p>
+      </div>
+      <div class="header-right">
+        <span class="pill mono">1 kHz Inner Loop • FRD Body Frame</span>
+        <button id="theme-btn" class="btn" onclick="toggleTheme()">Dark Mode</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button id="tab-acro" onclick="selectTab('acro')" class="tab-btn active">1. Acro Mode (Rate Loop)</button>
+      <button id="tab-angle" onclick="selectTab('angle')" class="tab-btn">2. Angle Mode (Cascaded)</button>
+      <button id="tab-pid" onclick="selectTab('pid')" class="tab-btn">3. Inside PID &amp; Quad-X Mixer</button>
+      <button id="tab-timing" onclick="selectTab('timing')" class="tab-btn">4. Timing &amp; Execution Loop</button>
+    </nav>
+
+    <section class="card">
+      <div class="card-hdr">
+        <div>
+          <h2 id="diag-title"></h2>
+          <p id="diag-subtitle" class="muted"></p>
+        </div>
+        <span class="muted">Tip: click any block below for details</span>
+      </div>
+      <div class="svg-scroll">
+        <div id="svg-host" class="svg-wrap"></div>
+      </div>
+    </section>
+
+    <section id="inspector" class="card">
+      <div class="card-hdr bordered">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span id="insp-badge" class="badge mono">BLOCK</span>
+          <h3 id="insp-title"></h3>
+        </div>
+        <span id="insp-hw" class="muted mono"></span>
+      </div>
+      <div class="insp-grid">
+        <div class="sub-box">
+          <div class="sub-lbl">What It Does</div>
+          <p id="insp-desc"></p>
+        </div>
+        <div class="sub-box">
+          <div class="sub-lbl">Inputs → Outputs</div>
+          <p id="insp-io" class="mono"></p>
+        </div>
+        <div class="sub-box">
+          <div class="sub-lbl">Key Math / Gotchas</div>
+          <p id="insp-math"></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="mixer-sim" class="card hidden">
+      <div class="card-hdr bordered">
+        <div>
+          <h3>Interactive Quad-X Motor Mixer Sandbox</h3>
+          <p class="muted">Slide Throttle, Roll, Pitch, and Yaw PID commands to see how M1–M4 (PC6–PC9) respond (FRD convention, standard props-in).</p>
+        </div>
+        <button onclick="resetMixer()" class="btn">Reset Neutral</button>
+      </div>
+
+      <div class="mixer-grid">
+        <div>
+          <div class="slider-row">
+            <div class="slider-top mono"><span>Throttle (0 → 1.0)</span><span id="val-thr">0.40</span></div>
+            <input id="sl-thr" type="range" min="0" max="100" value="40" oninput="updateMixer()" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-top mono"><span>Roll PID (− Left / + Right)</span><span id="val-rol">0.00</span></div>
+            <input id="sl-rol" type="range" min="-50" max="50" value="0" oninput="updateMixer()" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-top mono"><span>Pitch PID (− Nose Down / + Nose Up)</span><span id="val-pit">0.00</span></div>
+            <input id="sl-pit" type="range" min="-50" max="50" value="0" oninput="updateMixer()" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-top mono"><span>Yaw PID (− CCW / + CW)</span><span id="val-yaw">0.00</span></div>
+            <input id="sl-yaw" type="range" min="-50" max="50" value="0" oninput="updateMixer()" />
+          </div>
+          <div class="eq-box mono">
+            <div>M1 (Rear-R, PC6, CW)  = T − R − P − Y</div>
+            <div>M2 (Front-R, PC7, CCW)= T − R + P + Y</div>
+            <div>M3 (Rear-L, PC8, CCW) = T + R − P + Y</div>
+            <div>M4 (Front-L, PC9, CW) = T + R + P − Y</div>
+          </div>
+        </div>
+
+        <div class="quad-wrap">
+          <svg viewBox="0 0 360 270">
+            <text x="180" y="18" text-anchor="middle" font-size="12" font-weight="700" fill="var(--primary)">▲ FRONT (+X Nose)</text>
+            <line x1="88" y1="72" x2="272" y2="210" stroke="var(--border)" stroke-width="10" stroke-linecap="round" />
+            <line x1="272" y1="72" x2="88" y2="210" stroke="var(--border)" stroke-width="10" stroke-linecap="round" />
+            <rect x="148" y="114" width="64" height="54" rx="8" fill="var(--card)" stroke="var(--foreground)" stroke-width="2" />
+            <text x="180" y="138" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">F405</text>
+            <text x="180" y="155" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">CTR</text>
+
+            <g transform="translate(88, 72)">
+              <circle id="ring-m4" r="36" fill="var(--background)" stroke="var(--chart-1)" stroke-width="4" />
+              <text x="0" y="-8" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">M4 (PC9)</text>
+              <text id="txt-m4" x="0" y="10" text-anchor="middle" font-size="13" font-family="monospace" font-weight="700" fill="var(--chart-1)">40%</text>
+              <text x="0" y="25" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">CW ↻</text>
+            </g>
+            <g transform="translate(272, 72)">
+              <circle id="ring-m2" r="36" fill="var(--background)" stroke="var(--chart-2)" stroke-width="4" />
+              <text x="0" y="-8" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">M2 (PC7)</text>
+              <text id="txt-m2" x="0" y="10" text-anchor="middle" font-size="13" font-family="monospace" font-weight="700" fill="var(--chart-2)">40%</text>
+              <text x="0" y="25" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">CCW ↺</text>
+            </g>
+            <g transform="translate(88, 210)">
+              <circle id="ring-m3" r="36" fill="var(--background)" stroke="var(--chart-2)" stroke-width="4" />
+              <text x="0" y="-8" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">M3 (PC8)</text>
+              <text id="txt-m3" x="0" y="10" text-anchor="middle" font-size="13" font-family="monospace" font-weight="700" fill="var(--chart-2)">40%</text>
+              <text x="0" y="25" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">CCW ↺</text>
+            </g>
+            <g transform="translate(272, 210)">
+              <circle id="ring-m1" r="36" fill="var(--background)" stroke="var(--chart-1)" stroke-width="4" />
+              <text x="0" y="-8" text-anchor="middle" font-size="12" font-weight="700" fill="var(--foreground)">M1 (PC6)</text>
+              <text id="txt-m1" x="0" y="10" text-anchor="middle" font-size="13" font-family="monospace" font-weight="700" fill="var(--chart-1)">40%</text>
+              <text x="0" y="25" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">CW ↻</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </section>
+  </div>
+
+<script>
+const BLOCKS = {
+  rc_sbus: {
+    badge: "INPUT",
+    title: "FrSky XM+ Receiver & RC Setpoint Scaling",
+    hw: "USART2 RX (PA3 via HW inverter) • 100k 8E2 • ~111 Hz",
+    desc: "Parses 25-byte SBUS frames into 16 channels (172–1811). Applies deadband, checks arming switch & failsafe flag (byte 23 bit 3), and maps sticks to target angular rates (Acro) or target angles (Angle) plus throttle [0..1].",
+    io: "In: 25B SBUS UART frames\nOut: throttle [0..1], roll/pitch/yaw setpoints, armed, mode",
+    math: "STM32 gotcha: 8E2 requires 9-bit USART word length (M=1, PCE=1, STOP=2). Keep radio trims at 0 and add small deadband. On failsafe bit or >100–200 ms timeout → immediately disarm!"
+  },
+  sum_rate: {
+    badge: "ERROR",
+    title: "Rate Error Summing Junction",
+    hw: "Runs per-axis (Roll, Pitch, Yaw) @ 1 kHz",
+    desc: "Computes how far off the quad's actual angular velocity is from what your sticks are asking for.",
+    io: "In: target_rate (deg/s), measured_gyro (deg/s)\nOut: e(t) = target_rate − measured_gyro",
+    math: "Example: If stick asks for 0°/s (hold steady) and wind pushes roll to +15°/s, error e = −15°/s → PID commands left-wing-down torque to fight the gust."
+  },
+  rate_pid: {
+    badge: "CONTROL",
+    title: "Inner Rate PID Controller (3-Axis)",
+    hw: "Pure C math (hardware FPU) @ 1 kHz",
+    desc: "Computes roll, pitch, and yaw torque commands from rate error. P provides immediate snap, I eliminates steady-state offset (CG imbalance, bent prop), and D damps overshoot & oscillation.",
+    io: "In: rate_error[3], filtered_gyro[3], dt\nOut: u_roll, u_pitch, u_yaw [-1..+1]",
+    math: "Use Derivative-on-Measurement: D = −Kd · d(gyro)/dt (NOT d(error)/dt) so sharp stick snaps don't cause huge D-term spikes! Always clamp I-term (anti-windup) and zero I when disarmed or throttle is idle."
+  },
+  mixer: {
+    badge: "ACTUATION",
+    title: "Quad-X Motor Mixer",
+    hw: "Outputs 4 normalized commands [0..1] @ 1 kHz",
+    desc: "Combines collective throttle with differential roll, pitch, and yaw torque demands into 4 individual motor commands. Handles saturation cleanly so full-throttle maneuvers don't lose attitude control.",
+    io: "In: throttle, u_roll, u_pitch, u_yaw\nOut: motor[0..3] clamped to [idle..1.0] (or 0 when disarmed)",
+    math: "If any motor exceeds 1.0 (saturation), shift all 4 motors down equally (desaturation) rather than hard-clipping just one motor—keeps roll/pitch authority intact."
+  },
+  escs: {
+    badge: "OUTPUT",
+    title: "4× Spedix GS30 30A ESCs + Motors",
+    hw: "PC6 (S1), PC7 (S2), PC8 (S3), PC9 (S4) • TIM3 / TIM8",
+    desc: "Converts normalized motor commands [0..1] into PWM (1000–2000 µs), OneShot125, or DShot300/600 packets (throttle 48..2047; 0 = stop). Spins the 4 brushless motors to generate thrust and body torques.",
+    io: "In: motor[0..3] [0..1]\nOut: Physical thrust & reaction torque on quad frame",
+    math: "Send zero throttle (0 / 1000 µs) for ~500 ms at boot to arm BLHeli_32. Safety: NEVER spin motors unless armed==true AND throttle was confirmed low before arming."
+  },
+  plant: {
+    badge: "PHYSICS",
+    title: "Quadcopter Rigid-Body Dynamics (Plant)",
+    hw: "5\" Frame + 5040 Props + 3S/4S LiPo",
+    desc: "Real-world physics: motor thrust differences create roll/pitch torques; CW vs CCW prop drag differences create yaw torque. Also injects 100–400 Hz mechanical motor/prop vibration back into the frame!",
+    io: "In: 4 motor thrusts & torques + wind gusts\nOut: True angular velocity ω(t), linear accel a(t), orientation q(t)",
+    math: "Torque → angular acceleration (τ = I·α) → integrates once to angular rate ω (fast!), integrates twice to angle θ (slower, more phase lag—which is why Rate PID must be the inner loop)."
+  },
+  mpu_gyro: {
+    badge: "SENSOR",
+    title: "MPU-6000 Gyroscope (SPI1 + EXTI)",
+    hw: "SPI1 (PA5/6/7, CS=PC2, INT=PC3) • CW270° mount",
+    desc: "Samples 3-axis angular velocity at 1 kHz (with internal DLPF on) and pulses PC3 when ready. Single 14-byte burst read from 0x3B pulls accel + temp + gyro atomically.",
+    io: "In: Physical rotation + frame vibration\nOut: Raw int16 → body-frame gyro (deg/s or rad/s)",
+    math: "Apply CW270° rotation matrix right in the driver! Subtract startup stationary gyro_bias[3] (averaged over ~1000 samples while still)."
+  },
+  gyro_filter: {
+    badge: "DSP",
+    title: "Gyro Low-Pass Filter (PT1 / Biquad)",
+    hw: "Software DSP @ 1 kHz (Cortex-M4F FPU)",
+    desc: "Strips high-frequency motor/prop vibration (100–400+ Hz) from the gyro signal before it reaches the PID D-term—preventing hot motors and jittery oscillations.",
+    io: "In: Calibrated body-frame gyro\nOut: Clean gyro_filt[3] for Rate PID",
+    math: "1st-order PT1: y += alpha * (x - y), where alpha = dt / (dt + 1/(2π·fc)). Start with fc ≈ 80–90 Hz (on top of MPU-6000 DLPF). Too low fc adds phase lag → sluggish/oscillating quad."
+  },
+  mpu_accel: {
+    badge: "SENSOR",
+    title: "MPU-6000 Accelerometer (Gravity Vector)",
+    hw: "Same 14-byte SPI1 burst (0x3B..0x40) @ 1 kHz",
+    desc: "Measures specific force (gravity + linear flight acceleration). Provides drift-free absolute roll & pitch reference relative to the horizon, but is noisy under motor vibration.",
+    io: "In: Gravity + linear accel + vibration\nOut: Body-frame accel_g[3] (filtered at ~15–20 Hz)",
+    math: "When hovering/unaccelerated, ||accel|| ≈ 1.0 g. Gate the attitude correction when ||accel|| is outside [0.85 g, 1.15 g] so hard punches don't tilt your estimated horizon."
+  },
+  estimator: {
+    badge: "FUSION",
+    title: "Attitude Estimator (Complementary / Mahony)",
+    hw: "Quaternion fusion @ 1 kHz (~25 µs on M4F)",
+    desc: "Fuses fast, low-noise Gyro integration with drift-free Accelerometer gravity direction to output a clean, drift-free estimate of roll and pitch angles.",
+    io: "In: gyro (rad/s), accel (g), dt\nOut: unit quaternion q(w,x,y,z) → roll, pitch, yaw",
+    math: "Complementary: θ = 0.99*(θ + ω·dt) + 0.01*θ_acc (simple, great for v1). Mahony (Betaflight): quaternion + PI cross-product error correction (no gimbal lock on flips)."
+  },
+  outer_angle: {
+    badge: "OUTER LOOP",
+    title: "Outer Angle Controller (P-Loop)",
+    hw: "Active only in Angle / Self-Level Mode",
+    desc: "Converts angle error (target tilt minus estimated tilt) into a target rotation rate that feeds straight into the exact same Acro Rate PID!",
+    io: "In: target_angle (±45°), est_angle\nOut: target_rate = Kp_angle · (target_angle − est_angle)",
+    math: "Usually pure P-only! Example: Kp_angle = 4.0 (deg/s per deg). If tilted 20° right and stick is centered (0°), outer P asks the inner Rate PID for −80°/s to smoothly self-level. Yaw stays Rate-mode."
+  },
+  pid_p: {
+    badge: "P-TERM",
+    title: "Proportional Term: P = Kp · e",
+    hw: "Immediate corrective torque",
+    desc: "Pushes back proportionally to current rate error. Gives crisp stick response and stiffness against wind.",
+    io: "In: error e = target_rate − gyro\nOut: P_out = Kp · e",
+    math: "Too low → mushy, slow quad. Too high → fast high-frequency oscillation (buzzy/shaky flight)."
+  },
+  pid_i: {
+    badge: "I-TERM",
+    title: "Integral Term: I += Ki · e · dt",
+    hw: "Steady-state error eliminator",
+    desc: "Accumulates error over time to hold exact attitude against asymmetric weight (battery CG off-center), wind, or slightly mismatched motors.",
+    io: "In: error e, dt\nOut: I_out clamped to [-I_max, +I_max]",
+    math: "CRITICAL: Reset I = 0 whenever disarmed or throttle < min_check (otherwise the quad flips on takeoff from accumulated ground error!). Clamp I to prevent integrator windup."
+  },
+  pid_d: {
+    badge: "D-TERM",
+    title: "Derivative Term (on Measurement): D = −Kd · Δgyro / dt",
+    hw: "Damping / shock absorber",
+    desc: "Opposes rapid changes in angular rate, damping P-term overshoot and propwash wobble like a car's shock absorber.",
+    io: "In: filtered_gyro[k] − filtered_gyro[k-1], dt\nOut: D_out (with extra D-term LPF!)",
+    math: "Differentiating raw gyro amplifies high-frequency noise massively! Always filter gyro before D (and optionally apply a dedicated D-term LPF at ~60–80 Hz). Usually Kd = 0 on Yaw."
+  },
+  t_exti: {
+    badge: "PRIORITY 1",
+    title: "MPU-6000 EXTI3 ISR (PC3 @ 1 kHz / every 1000 µs)",
+    hw: "Highest NVIC priority • ~1–2 µs ISR",
+    desc: "Hardware rising-edge interrupt fired by MPU-6000 DATA_RDY. Guarantees exact timing locked to the IMU's oscillator with zero beat jitter against the STM32 crystal.",
+    io: "Sets volatile imu_ready = true (v1) or starts SPI1 DMA read (v2)",
+    math: "Keep ISR tiny! Never run floating-point PID or blocking delays inside EXTI unless explicitly designed as a prioritized ISR chain."
+  },
+  t_fast: {
+    badge: "1 kHz LOOP",
+    title: "Fast Flight Control Pipeline (~80–150 µs budget)",
+    hw: "Runs immediately when imu_ready == true",
+    desc: "Executes the full flight-critical chain in deterministic order: SPI1 14B burst read → bias & CW270° rotate → LPF → Estimator → PID → Mixer → TIM3/8 ESC update.",
+    io: "Budget: ~100 µs out of 1000 µs (~10% CPU at 168 MHz!)",
+    math: "Leaves ~850–900 µs free every millisecond for background tasks. Monitor loop execution time with DWT->CYCCNT cycle counter!"
+  },
+  t_rx: {
+    badge: "111 Hz TASK",
+    title: "RC SBUS Receiver Task (USART2 DMA / Ring Buffer)",
+    hw: "USART2 RX ISR/DMA • 25B every 9 ms",
+    desc: "UART2 RX ISR/DMA collects incoming SBUS bytes in the background. When a complete 25-byte frame (0x0F ... 0x00) arrives, main loop unpacks the 16 channels and refreshes failsafe watchdog timer.",
+    io: "Updates shared rc_cmd_t struct read by 1 kHz control loop",
+    math: "Never poll UART bytes in a blocking wait! Use RXNE interrupt or DMA circular buffer into a ring buffer."
+  },
+  t_slow: {
+    badge: "10–50 Hz TASKS",
+    title: "Non-Blocking Background Tasks (Main Loop)",
+    hw: "Scheduled via SysTick ms timestamps",
+    desc: "Runs slow peripherals cooperatively between 1 kHz flight cycles: BMP280 barometer (50 Hz), AT7456E OSD character refresh (20–30 Hz), VBAT/Current ADC1 (10–20 Hz), LED blink & Tramp HV VTX commands.",
+    io: "Triggered when (now_ms - last_ms) >= period_ms",
+    math: "Split long operations (like redrawing the whole OSD screen) into small non-blocking chunks so no single call ever stalls the 1 kHz flight loop!"
+  }
+};
+
+const TABS = {
+  acro: {
+    title: "1. Acro Mode — Inner Rate Control Loop (Start Here for v1!)",
+    subtitle: "Uses ONLY the gyroscope (no accelerometer fusion required). Stick position commands target angular velocity (°/s).",
+    defaultBlock: "rate_pid",
+    svg: `
+      <svg viewBox="0 0 920 340">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--foreground)"/>
+          </marker>
+          <marker id="arr-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--chart-1)"/>
+          </marker>
+        </defs>
+        <line x1="168" y1="88" x2="218" y2="88" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="256" y1="88" x2="306" y2="88" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="466" y1="88" x2="516" y2="88" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="656" y1="88" x2="706" y2="88" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr)"/>
+        <path d="M 92 50 L 92 22 L 586 22 L 586 48" fill="none" stroke="var(--chart-3)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+        <text x="340" y="16" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-3)">Throttle [0..1] + Armed Flag (bypasses PID straight to Mixer)</text>
+        <text x="193" y="78" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">ω*</text>
+        <text x="281" y="78" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">e</text>
+        <text x="491" y="78" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">u</text>
+        <text x="681" y="78" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">M1–4</text>
+        <path d="M 796 126 L 796 206" fill="none" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr)"/>
+        <path d="M 706 244 L 642 244" fill="none" stroke="var(--chart-1)" stroke-width="2" marker-end="url(#arr-p)"/>
+        <path d="M 476 244 L 416 244" fill="none" stroke="var(--chart-1)" stroke-width="2" marker-end="url(#arr-p)"/>
+        <path d="M 272 244 L 238 244 L 238 108" fill="none" stroke="var(--chart-1)" stroke-width="2" marker-end="url(#arr-p)"/>
+        <text x="225" y="128" font-size="14" font-weight="700" fill="var(--error)">−</text>
+        <text x="214" y="79" font-size="14" font-weight="700" fill="var(--success)">+</text>
+        <text x="180" y="190" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-1)">Filtered Gyro ω</text>
+        <text x="180" y="206" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">(°/s or rad/s)</text>
+
+        <g class="svg-block" data-block="rc_sbus" onclick="inspect('rc_sbus')">
+          <rect class="box-bg" x="16" y="50" width="152" height="76" rx="10" fill="var(--background)" stroke="var(--chart-3)" stroke-width="2"/>
+          <text x="92" y="74" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">FrSky XM+ RC</text>
+          <text x="92" y="93" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">USART2 SBUS</text>
+          <text x="92" y="111" text-anchor="middle" font-size="12" fill="var(--chart-3)">→ Target Rate ω*</text>
+        </g>
+        <g class="svg-block" data-block="sum_rate" onclick="inspect('sum_rate')">
+          <circle cx="238" cy="88" r="18" fill="var(--background)" stroke="var(--foreground)" stroke-width="2"/>
+          <text x="238" y="93" text-anchor="middle" font-size="16" font-weight="700" fill="var(--foreground)">Σ</text>
+        </g>
+        <g class="svg-block" data-block="rate_pid" onclick="inspect('rate_pid')">
+          <rect class="box-bg" x="308" y="50" width="158" height="76" rx="10" fill="var(--background)" stroke="var(--primary)" stroke-width="2"/>
+          <text x="387" y="74" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Rate PID (3-Axis)</text>
+          <text x="387" y="93" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Roll, Pitch, Yaw</text>
+          <text x="387" y="111" text-anchor="middle" font-size="12" fill="var(--primary)">1 kHz Inner Loop</text>
+        </g>
+        <g class="svg-block" data-block="mixer" onclick="inspect('mixer')">
+          <rect class="box-bg" x="518" y="50" width="138" height="76" rx="10" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2"/>
+          <text x="587" y="74" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Quad-X Mixer</text>
+          <text x="587" y="93" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">T ± R ± P ± Y</text>
+          <text x="587" y="111" text-anchor="middle" font-size="12" fill="var(--chart-2)">Clamp &amp; Desat</text>
+        </g>
+        <g class="svg-block" data-block="escs" onclick="inspect('escs')">
+          <rect class="box-bg" x="708" y="50" width="176" height="76" rx="10" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2"/>
+          <text x="796" y="74" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">4× Spedix GS30</text>
+          <text x="796" y="93" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">PC6–PC9 (TIM3/8)</text>
+          <text x="796" y="111" text-anchor="middle" font-size="12" fill="var(--chart-2)">PWM / DShot300</text>
+        </g>
+        <g class="svg-block" data-block="plant" onclick="inspect('plant')">
+          <rect class="box-bg" x="708" y="208" width="176" height="76" rx="10" fill="var(--background)" stroke="var(--muted-foreground)" stroke-width="2" stroke-dasharray="5 3"/>
+          <text x="796" y="232" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Quadcopter Frame</text>
+          <text x="796" y="251" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Physics + Vibration</text>
+          <text x="796" y="269" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Real Rotation ω(t)</text>
+        </g>
+        <g class="svg-block" data-block="mpu_gyro" onclick="inspect('mpu_gyro')">
+          <rect class="box-bg" x="478" y="208" width="162" height="76" rx="10" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2"/>
+          <text x="559" y="232" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">MPU-6000 Gyro</text>
+          <text x="559" y="251" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">SPI1 + PC3 EXTI</text>
+          <text x="559" y="269" text-anchor="middle" font-size="12" fill="var(--chart-1)">CW270° + Bias Sub</text>
+        </g>
+        <g class="svg-block" data-block="gyro_filter" onclick="inspect('gyro_filter')">
+          <rect class="box-bg" x="274" y="208" width="140" height="76" rx="10" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2"/>
+          <text x="344" y="232" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Gyro LPF</text>
+          <text x="344" y="251" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">PT1 / Biquad</text>
+          <text x="344" y="269" text-anchor="middle" font-size="12" fill="var(--chart-1)">fc ≈ 80–90 Hz</text>
+        </g>
+        <text x="460" y="320" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">
+          Notice: No accelerometer or attitude estimator needed! Get this loop rock-solid first before adding Angle mode.
+        </text>
+      </svg>
+    `
+  },
+
+  angle: {
+    title: "2. Angle Mode — Cascaded Attitude (Outer) + Rate (Inner) Loops",
+    subtitle: "Plugs an Attitude Estimator (Gyro + Accel) and an Outer Angle P-Loop right in front of your exact same Acro Rate PID.",
+    defaultBlock: "outer_angle",
+    svg: `
+      <svg viewBox="0 0 960 390">
+        <defs>
+          <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--foreground)"/>
+          </marker>
+          <marker id="arr2-p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--chart-1)"/>
+          </marker>
+          <marker id="arr2-w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--chart-4)"/>
+          </marker>
+        </defs>
+        <rect x="172" y="18" width="244" height="128" rx="12" fill="none" stroke="var(--chart-4)" stroke-width="1.5" stroke-dasharray="6 4"/>
+        <text x="294" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-4)">OUTER LOOP (ANGLE / LEVEL)</text>
+        <rect x="434" y="18" width="508" height="128" rx="12" fill="none" stroke="var(--primary)" stroke-width="1.5" stroke-dasharray="6 4"/>
+        <text x="688" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="var(--primary)">INNER LOOP (EXACT SAME ACRO RATE LOOP)</text>
+
+        <line x1="146" y1="90" x2="184" y2="90" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr2)"/>
+        <line x1="220" y1="90" x2="254" y2="90" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr2)"/>
+        <line x1="400" y1="90" x2="450" y2="90" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr2)"/>
+        <line x1="486" y1="90" x2="518" y2="90" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr2)"/>
+        <line x1="654" y1="90" x2="684" y2="90" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr2)"/>
+        <line x1="802" y1="90" x2="830" y2="90" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr2)"/>
+        <text x="164" y="80" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">θ*</text>
+        <text x="425" y="80" text-anchor="middle" font-size="12" fill="var(--chart-4)">ω*</text>
+
+        <path d="M 884 126 L 884 234 L 788 234" fill="none" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr2)"/>
+        <path d="M 634 218 L 468 218 L 468 110" fill="none" stroke="var(--chart-1)" stroke-width="2" marker-end="url(#arr2-p)"/>
+        <circle cx="534" cy="218" r="4" fill="var(--chart-1)"/>
+        <path d="M 534 218 L 534 294 L 462 294" fill="none" stroke="var(--chart-1)" stroke-width="2" marker-end="url(#arr2-p)"/>
+        <text x="556" y="206" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-1)">Filtered Gyro ω</text>
+        <path d="M 634 316 L 462 316" fill="none" stroke="var(--chart-4)" stroke-width="2" marker-end="url(#arr2-w)"/>
+        <text x="556" y="334" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-4)">Accel Gravity Vector</text>
+        <path d="M 272 304 L 202 304 L 202 110" fill="none" stroke="var(--chart-4)" stroke-width="2" marker-end="url(#arr2-w)"/>
+        <text x="136" y="246" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-4)">Est. Angle θ</text>
+        <text x="136" y="262" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">(Roll, Pitch)</text>
+        <text x="190" y="128" font-size="14" font-weight="700" fill="var(--error)">−</text>
+        <text x="456" y="128" font-size="14" font-weight="700" fill="var(--error)">−</text>
+
+        <g class="svg-block" data-block="rc_sbus" onclick="inspect('rc_sbus')">
+          <rect class="box-bg" x="14" y="54" width="132" height="72" rx="10" fill="var(--background)" stroke="var(--chart-3)" stroke-width="2"/>
+          <text x="80" y="79" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">RC Stick</text>
+          <text x="80" y="98" text-anchor="middle" font-size="12" fill="var(--chart-3)">Target Angle θ*</text>
+          <text x="80" y="114" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">(e.g. ±45°)</text>
+        </g>
+        <circle cx="202" cy="90" r="16" fill="var(--background)" stroke="var(--chart-4)" stroke-width="2"/>
+        <text x="202" y="95" text-anchor="middle" font-size="15" font-weight="700" fill="var(--foreground)">Σ</text>
+        <g class="svg-block" data-block="outer_angle" onclick="inspect('outer_angle')">
+          <rect class="box-bg" x="256" y="54" width="144" height="72" rx="10" fill="var(--background)" stroke="var(--chart-4)" stroke-width="2"/>
+          <text x="328" y="79" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Outer Angle P</text>
+          <text x="328" y="98" text-anchor="middle" font-size="12" fill="var(--chart-4)">ω* = Kp · (θ*−θ)</text>
+          <text x="328" y="114" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">(Roll &amp; Pitch)</text>
+        </g>
+        <g class="svg-block" data-block="sum_rate" onclick="inspect('sum_rate')">
+          <circle cx="468" cy="90" r="16" fill="var(--background)" stroke="var(--primary)" stroke-width="2"/>
+          <text x="468" y="95" text-anchor="middle" font-size="15" font-weight="700" fill="var(--foreground)">Σ</text>
+        </g>
+        <g class="svg-block" data-block="rate_pid" onclick="inspect('rate_pid')">
+          <rect class="box-bg" x="520" y="54" width="134" height="72" rx="10" fill="var(--background)" stroke="var(--primary)" stroke-width="2"/>
+          <text x="587" y="79" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Rate PID</text>
+          <text x="587" y="98" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Same as Acro!</text>
+          <text x="587" y="114" text-anchor="middle" font-size="12" fill="var(--primary)">1 kHz</text>
+        </g>
+        <g class="svg-block" data-block="mixer" onclick="inspect('mixer')">
+          <rect class="box-bg" x="686" y="54" width="116" height="72" rx="10" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2"/>
+          <text x="744" y="83" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Mixer</text>
+          <text x="744" y="103" text-anchor="middle" font-size="12" fill="var(--chart-2)">M1–M4</text>
+        </g>
+        <g class="svg-block" data-block="escs" onclick="inspect('escs')">
+          <rect class="box-bg" x="832" y="54" width="102" height="72" rx="10" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2"/>
+          <text x="883" y="83" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">ESCs +</text>
+          <text x="883" y="103" text-anchor="middle" font-size="12" fill="var(--chart-2)">Quad</text>
+        </g>
+        <g class="svg-block" data-block="mpu_gyro" onclick="inspect('mpu_gyro')">
+          <rect class="box-bg" x="636" y="186" width="150" height="64" rx="10" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2"/>
+          <text x="711" y="212" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">MPU-6000 Gyro</text>
+          <text x="711" y="232" text-anchor="middle" font-size="12" fill="var(--chart-1)">+ Calib + LPF</text>
+        </g>
+        <g class="svg-block" data-block="mpu_accel" onclick="inspect('mpu_accel')">
+          <rect class="box-bg" x="636" y="280" width="150" height="64" rx="10" fill="var(--background)" stroke="var(--chart-4)" stroke-width="2"/>
+          <text x="711" y="306" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">MPU-6000 Accel</text>
+          <text x="711" y="326" text-anchor="middle" font-size="12" fill="var(--chart-4)">+ 1g Norm Gate</text>
+        </g>
+        <g class="svg-block" data-block="estimator" onclick="inspect('estimator')">
+          <rect class="box-bg" x="274" y="268" width="186" height="76" rx="10" fill="var(--background)" stroke="var(--chart-4)" stroke-width="2"/>
+          <text x="367" y="293" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">Attitude Estimator</text>
+          <text x="367" y="312" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">Complementary / Mahony</text>
+          <text x="367" y="330" text-anchor="middle" font-size="12" fill="var(--chart-4)">Quaternion q → (φ, θ)</text>
+        </g>
+        <text x="480" y="374" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">
+          Mode Switch (e.g. FrSky AUX2 / CH6): Angle Mode routes through Outer Angle P; Acro Mode bypasses directly to Inner Σ.
+        </text>
+      </svg>
+    `
+  },
+
+  pid: {
+    title: "3. Inside One Axis of the Rate PID (Derivative-on-Measurement)",
+    subtitle: "Why real flight controllers feed the D-term from the filtered Gyro instead of Error—plus try the interactive Quad-X Mixer below.",
+    defaultBlock: "pid_d",
+    svg: `
+      <svg viewBox="0 0 920 320">
+        <defs>
+          <marker id="arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--foreground)"/>
+          </marker>
+          <marker id="arr3-e" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--chart-1)"/>
+          </marker>
+        </defs>
+        <text x="16" y="76" font-size="13" font-weight="700" fill="var(--chart-3)">Target Rate ω*</text>
+        <line x1="120" y1="72" x2="174" y2="72" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr3)"/>
+        <text x="16" y="250" font-size="13" font-weight="700" fill="var(--chart-1)">Filtered Gyro ω</text>
+        <path d="M 126 246 L 194 246 L 194 92" fill="none" stroke="var(--chart-1)" stroke-width="2" marker-end="url(#arr3-e)"/>
+        <circle cx="194" cy="246" r="4" fill="var(--chart-1)"/>
+        <line x1="194" y1="246" x2="368" y2="246" stroke="var(--chart-1)" stroke-width="2.5" marker-end="url(#arr3-e)"/>
+        <text x="282" y="236" text-anchor="middle" font-size="12" font-weight="600" fill="var(--chart-1)">Direct Gyro (no stick kick!)</text>
+
+        <g class="svg-block" data-block="sum_rate" onclick="inspect('sum_rate')">
+          <circle cx="194" cy="72" r="18" fill="var(--background)" stroke="var(--foreground)" stroke-width="2"/>
+          <text x="194" y="77" text-anchor="middle" font-size="16" font-weight="700" fill="var(--foreground)">Σ</text>
+        </g>
+        <text x="166" y="64" font-size="14" font-weight="700" fill="var(--success)">+</text>
+        <text x="202" y="106" font-size="14" font-weight="700" fill="var(--error)">−</text>
+        <line x1="212" y1="72" x2="368" y2="72" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr3)"/>
+        <circle cx="290" cy="72" r="4" fill="var(--foreground)"/>
+        <path d="M 290 72 L 290 158 L 368 158" fill="none" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr3)"/>
+        <text x="252" y="63" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">e = ω* − ω</text>
+
+        <g class="svg-block" data-block="pid_p" onclick="inspect('pid_p')">
+          <rect class="box-bg" x="370" y="38" width="240" height="68" rx="10" fill="var(--background)" stroke="var(--primary)" stroke-width="2"/>
+          <text x="490" y="64" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">P-Term (Proportional)</text>
+          <text x="490" y="86" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--primary)">P = Kp * e</text>
+        </g>
+        <g class="svg-block" data-block="pid_i" onclick="inspect('pid_i')">
+          <rect class="box-bg" x="370" y="124" width="240" height="68" rx="10" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2"/>
+          <text x="490" y="150" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">I-Term (Integral + Clamp)</text>
+          <text x="490" y="172" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--chart-2)">I = clamp(I + Ki*e*dt)</text>
+        </g>
+        <g class="svg-block" data-block="pid_d" onclick="inspect('pid_d')">
+          <rect class="box-bg" x="370" y="210" width="240" height="72" rx="10" fill="var(--background)" stroke="var(--chart-1)" stroke-width="2"/>
+          <text x="490" y="236" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">D-Term (on Measurement)</text>
+          <text x="490" y="256" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--chart-1)">D = −Kd * (ω − ω_prev)/dt</text>
+          <text x="490" y="274" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">+ dedicated D-term LPF</text>
+        </g>
+
+        <path d="M 610 72 L 696 72 L 696 138" fill="none" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr3)"/>
+        <line x1="610" y1="158" x2="676" y2="158" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr3)"/>
+        <path d="M 610 246 L 696 246 L 696 178" fill="none" stroke="var(--chart-1)" stroke-width="2" marker-end="url(#arr3-e)"/>
+        <circle cx="696" cy="158" r="18" fill="var(--background)" stroke="var(--foreground)" stroke-width="2"/>
+        <text x="696" y="163" text-anchor="middle" font-size="16" font-weight="700" fill="var(--foreground)">+</text>
+        <line x1="714" y1="158" x2="764" y2="158" stroke="var(--foreground)" stroke-width="2" marker-end="url(#arr3)"/>
+        <g class="svg-block" data-block="mixer" onclick="inspect('mixer')">
+          <rect class="box-bg" x="766" y="120" width="136" height="76" rx="10" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2"/>
+          <text x="834" y="149" text-anchor="middle" font-size="13" font-weight="700" fill="var(--foreground)">To Mixer</text>
+          <text x="834" y="169" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--chart-2)">u = P + I + D</text>
+          <text x="834" y="186" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">(clamped)</text>
+        </g>
+      </svg>
+    `
+  },
+
+  timing: {
+    title: "4. Real-Time Execution & Timing Budget on STM32F405 (168 MHz)",
+    subtitle: "How your bare-metal superloop stays deterministic: 1 kHz flight loop locked to MPU-6000 PC3 EXTI (~10% CPU), leaving ~900 µs/ms for slower tasks.",
+    defaultBlock: "t_fast",
+    svg: `
+      <svg viewBox="0 0 920 330">
+        <line x1="40" y1="42" x2="890" y2="42" stroke="var(--border)" stroke-width="2"/>
+        <line x1="60" y1="34" x2="60" y2="280" stroke="var(--error)" stroke-width="1.5" stroke-dasharray="4 4"/>
+        <line x1="460" y1="34" x2="460" y2="280" stroke="var(--error)" stroke-width="1.5" stroke-dasharray="4 4"/>
+        <line x1="860" y1="34" x2="860" y2="280" stroke="var(--error)" stroke-width="1.5" stroke-dasharray="4 4"/>
+        <text x="60" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="var(--error)">t = 0.0 ms (PC3 EXTI)</text>
+        <text x="460" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="var(--error)">t = 1.0 ms (PC3 EXTI)</text>
+        <text x="860" y="24" text-anchor="middle" font-size="12" font-weight="700" fill="var(--error)">t = 2.0 ms</text>
+
+        <text x="40" y="72" font-size="12" font-weight="700" fill="var(--foreground)">Hardware ISRs (Interrupts):</text>
+        <g class="svg-block" data-block="t_exti" onclick="inspect('t_exti')">
+          <rect class="box-bg" x="60" y="82" width="38" height="36" rx="5" fill="var(--error)" stroke="var(--error)" stroke-width="2"/>
+          <text x="79" y="104" text-anchor="middle" font-size="12" font-weight="700" fill="var(--primary-foreground)">PC3</text>
+          <rect class="box-bg" x="460" y="82" width="38" height="36" rx="5" fill="var(--error)" stroke="var(--error)" stroke-width="2"/>
+          <text x="479" y="104" text-anchor="middle" font-size="12" font-weight="700" fill="var(--primary-foreground)">PC3</text>
+        </g>
+        <g class="svg-block" data-block="t_rx" onclick="inspect('t_rx')">
+          <rect class="box-bg" x="255" y="82" width="84" height="36" rx="5" fill="var(--background)" stroke="var(--chart-3)" stroke-width="2"/>
+          <text x="297" y="104" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-3)">UART2 RX</text>
+          <rect class="box-bg" x="640" y="82" width="84" height="36" rx="5" fill="var(--background)" stroke="var(--chart-3)" stroke-width="2"/>
+          <text x="682" y="104" text-anchor="middle" font-size="12" font-weight="700" fill="var(--chart-3)">UART2 RX</text>
+        </g>
+
+        <text x="40" y="148" font-size="12" font-weight="700" fill="var(--foreground)">1 kHz Fast Control Loop (~100 µs out of 1000 µs budget):</text>
+        <g class="svg-block" data-block="t_fast" onclick="inspect('t_fast')">
+          <rect class="box-bg" x="64" y="158" width="144" height="44" rx="8" fill="var(--background)" stroke="var(--primary)" stroke-width="2"/>
+          <text x="136" y="177" text-anchor="middle" font-size="12" font-weight="700" fill="var(--primary)">SPI1 → LPF → PID</text>
+          <text x="136" y="194" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">→ Mixer → ESCs</text>
+          <rect class="box-bg" x="464" y="158" width="144" height="44" rx="8" fill="var(--background)" stroke="var(--primary)" stroke-width="2"/>
+          <text x="536" y="177" text-anchor="middle" font-size="12" font-weight="700" fill="var(--primary)">SPI1 → LPF → PID</text>
+          <text x="536" y="194" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">→ Mixer → ESCs</text>
+        </g>
+
+        <text x="40" y="232" font-size="12" font-weight="700" fill="var(--foreground)">Cooperative Non-Blocking Background Tasks (in remaining ~850 µs):</text>
+        <g class="svg-block" data-block="t_rx" onclick="inspect('t_rx')">
+          <rect class="box-bg" x="216" y="242" width="110" height="40" rx="8" fill="var(--background)" stroke="var(--chart-3)" stroke-width="2"/>
+          <text x="271" y="266" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">SBUS Parse</text>
+        </g>
+        <g class="svg-block" data-block="t_slow" onclick="inspect('t_slow')">
+          <rect class="box-bg" x="336" y="242" width="114" height="40" rx="8" fill="var(--background)" stroke="var(--chart-4)" stroke-width="2"/>
+          <text x="393" y="266" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">OSD Chunk</text>
+          <rect class="box-bg" x="616" y="242" width="112" height="40" rx="8" fill="var(--background)" stroke="var(--chart-2)" stroke-width="2"/>
+          <text x="672" y="266" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">BMP280 / ADC</text>
+          <rect class="box-bg" x="738" y="242" width="112" height="40" rx="8" fill="var(--background)" stroke="var(--muted-foreground)" stroke-width="2"/>
+          <text x="794" y="266" text-anchor="middle" font-size="12" font-weight="600" fill="var(--foreground)">UART1 Log</text>
+        </g>
+
+        <text x="460" y="314" text-anchor="middle" font-size="12" fill="var(--muted-foreground)">
+          Golden rule: Never call blocking delay() inside any task—always check elapsed ms/µs and return immediately!
+        </text>
+      </svg>
+    `
+  }
+};
+
+function selectTab(name) {
+  const tab = TABS[name];
+  document.getElementById('diag-title').textContent = tab.title;
+  document.getElementById('diag-subtitle').textContent = tab.subtitle;
+  document.getElementById('svg-host').innerHTML = tab.svg;
+  document.getElementById('mixer-sim').classList.toggle('hidden', name !== 'pid');
+
+  for (const key of Object.keys(TABS)) {
+    document.getElementById('tab-' + key).classList.toggle('active', key === name);
+  }
+  inspect(tab.defaultBlock);
+}
+
+function inspect(id) {
+  const b = BLOCKS[id];
+  if (!b) return;
+  document.getElementById('insp-badge').textContent = b.badge;
+  document.getElementById('insp-title').textContent = b.title;
+  document.getElementById('insp-hw').textContent = b.hw;
+  document.getElementById('insp-desc').textContent = b.desc;
+  document.getElementById('insp-io').innerHTML = b.io.replace(/\n/g, '<br>');
+  document.getElementById('insp-math').textContent = b.math;
+
+  document.querySelectorAll('.svg-block').forEach(el => {
+    el.classList.toggle('selected', el.getAttribute('data-block') === id);
+  });
+}
+
+function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+function updateMixer() {
+  const T = Number(document.getElementById('sl-thr').value) / 100;
+  const R = Number(document.getElementById('sl-rol').value) / 100;
+  const P = Number(document.getElementById('sl-pit').value) / 100;
+  const Y = Number(document.getElementById('sl-yaw').value) / 100;
+
+  document.getElementById('val-thr').textContent = T.toFixed(2);
+  document.getElementById('val-rol').textContent = (R >= 0 ? '+' : '') + R.toFixed(2);
+  document.getElementById('val-pit').textContent = (P >= 0 ? '+' : '') + P.toFixed(2);
+  document.getElementById('val-yaw').textContent = (Y >= 0 ? '+' : '') + Y.toFixed(2);
+
+  const m = {
+    m1: clamp01(T - R - P - Y),
+    m2: clamp01(T - R + P + Y),
+    m3: clamp01(T + R - P + Y),
+    m4: clamp01(T + R + P - Y)
+  };
+  for (const [k, v] of Object.entries(m)) {
+    document.getElementById('txt-' + k).textContent = Math.round(v * 100) + '%';
+    document.getElementById('ring-' + k).setAttribute('stroke-width', (2 + v * 7).toFixed(1));
+  }
+}
+
+function resetMixer() {
+  document.getElementById('sl-thr').value = 40;
+  document.getElementById('sl-rol').value = 0;
+  document.getElementById('sl-pit').value = 0;
+  document.getElementById('sl-yaw').value = 0;
+  updateMixer();
+}
+
+function toggleTheme() {
+  const root = document.documentElement;
+  const dark = root.getAttribute('data-theme') === 'dark';
+  root.setAttribute('data-theme', dark ? 'light' : 'dark');
+  document.getElementById('theme-btn').textContent = dark ? 'Dark Mode' : 'Light Mode';
+}
+
+if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+  document.documentElement.setAttribute('data-theme', 'dark');
+  document.getElementById('theme-btn').textContent = 'Light Mode';
+}
+
+selectTab('acro');
+updateMixer();
+</script>
+</body>
+</html>

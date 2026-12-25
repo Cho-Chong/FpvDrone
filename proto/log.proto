@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package drone;
+
+enum LogSeverity {
+    LOG_SEVERITY_INFO  = 0;
+    LOG_SEVERITY_WARN  = 1;
+    LOG_SEVERITY_ERROR = 2;
+}
+
+message TextLog {
+    LogSeverity severity = 1;
+    string message       = 2;
+}
+
+message TelemetryFrame {
+    // Barebones starter fields — extend as you bring up IMU, RC, PID, ESC, Baro
+    repeated sint32 gyro_mdps = 1; // [roll, pitch, yaw]
+    repeated sint32 accel_mg  = 2; // [x, y, z]
+    repeated uint32 motor     = 3; // [m1, m2, m3, m4]
+    uint32 vbat_mv            = 4; // battery voltage (mV)
+}
+
+message LogPacket {
+    uint32 timestamp_us = 1;
+    oneof payload {
+        TextLog        text      = 2;
+        TelemetryFrame telemetry = 3;
+    }
+}

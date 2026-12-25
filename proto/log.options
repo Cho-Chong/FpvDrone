@@ -1,0 +1,5 @@
+# Static bounds so nanopb generates fixed-size C structs (zero heap, zero callbacks)
+drone.TextLog.message          max_size:96
+drone.TelemetryFrame.gyro_mdps max_count:3  fixed_count:true
+drone.TelemetryFrame.accel_mg  max_count:3  fixed_count:true
+drone.TelemetryFrame.motor     max_count:4  fixed_count:true

@@ -7,13 +7,19 @@
             "includePath": [
                 "${workspaceFolder}/src/**",
                 "${workspaceFolder}/third_party/cmsis/core/include",
-                "${workspaceFolder}/third_party/cmsis/device/include"
+                "${workspaceFolder}/third_party/cmsis/device/include",
+                "${workspaceFolder}/build/_deps/freertos_kernel-src/include",
+                "${workspaceFolder}/build/_deps/freertos_kernel-src/portable/GCC/ARM_CM4F",
+                "${workspaceFolder}/build/_deps/fatfs-src/source",
+                "${workspaceFolder}/build/_deps/nanopb-src",
+                "${workspaceFolder}/build/generated/proto"
             ],
             "defines": [
                 "STM32F405xx",
                 "HSE_VALUE=8000000U"
             ],
             "cStandard": "c11",
+            "cppStandard": "c++20",
             "intelliSenseMode": "gcc-arm"
         }
     ]

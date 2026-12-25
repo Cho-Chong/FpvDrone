@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SW Architecture — Hybrid 8 kHz Bare-Metal ISR + FreeRTOS (Matek F405-CTR)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --sub: #f1f5f9;
+      --border: #cbd5e1;
+      --fg: #0f172a;
+      --muted: #475569;
+      --red: #dc2626;
+      --red-bg: #fef2f2;
+      --blue: #2563eb;
+      --blue-bg: #eff6ff;
+      --amber: #d97706;
+      --amber-bg: #fffbeb;
+      --green: #059669;
+      --green-bg: #ecfdf5;
+      --purple: #7c3aed;
+      --purple-bg: #f5f3ff;
+      --teal: #0d9488;
+      --teal-bg: #f0fdfa;
+      --indigo: #4338ca;
+      --indigo-bg: #eef2ff;
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --card: #111827;
+      --sub: #1e293b;
+      --border: #334155;
+      --fg: #f1f5f9;
+      --muted: #94a3b8;
+      --red: #f87171;
+      --red-bg: #2a1215;
+      --blue: #60a5fa;
+      --blue-bg: #111f38;
+      --amber: #fbbf24;
+      --amber-bg: #291f0c;
+      --green: #34d399;
+      --green-bg: #0d261e;
+      --purple: #a78bfa;
+      --purple-bg: #1e1633;
+      --teal: #2dd4bf;
+      --teal-bg: #0d2624;
+      --indigo: #818cf8;
+      --indigo-bg: #181a38;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      padding: 20px;
+      line-height: 1.45;
+    }
+    .container { max-width: 1160px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    h1 { font-size: 20px; font-weight: 700; }
+    h2 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+    .muted { font-size: 12px; color: var(--muted); }
+    .mono { font-family: "Cascadia Code", Consolas, monospace; }
+    .btn {
+      font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--sub); color: var(--fg); cursor: pointer;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    }
+    .svg-scroll { width: 100%; overflow-x: auto; }
+    .svg-wrap { min-width: 960px; }
+    .svg-wrap svg { width: 100%; height: auto; display: block; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 8px 10px; border: 1px solid var(--border); vertical-align: top; }
+    th { background: var(--sub); font-weight: 700; }
+    .pill {
+      display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 4px;
+    }
+    .p-isr  { background: var(--red-bg); color: var(--red); border: 1px solid var(--red); }
+    .p-high { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber); }
+    .p-med  { background: var(--teal-bg); color: var(--teal); border: 1px solid var(--teal); }
+    .p-lowm { background: var(--purple-bg); color: var(--purple); border: 1px solid var(--purple); }
+    .p-low  { background: var(--blue-bg); color: var(--blue); border: 1px solid var(--blue); }
+    .tbd {
+      display: inline-block; font-size: 11.5px; font-style: italic; color: var(--muted);
+      background: var(--sub); padding: 2px 7px; border-radius: 4px; border: 1px dashed var(--border);
+    }
+    .notes-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+    .note-box {
+      padding: 12px; border-radius: 8px; background: var(--bg); border: 1px dashed var(--border);
+      font-size: 12.5px;
+    }
+    .note-box h3 { font-size: 13px; margin-bottom: 5px; }
+    @media (max-width: 820px) { .notes-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Flight Controller Software Architecture — Hybrid ISR + FreeRTOS</h1>
+        <p class="muted" style="margin-top:3px;">
+          Matek F405-CTR (STM32F405RGT6 @ 168 MHz, C++20) • Hard Real-Time 8 kHz Bare-Metal ISR + FreeRTOS Background Tasks • Dashed zones are open for your IPC/data-sharing design.
+        </p>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <span class="muted mono" style="padding:4px 8px; border:1px solid var(--border); border-radius:6px; background:var(--card);">
+          NVIC Group 4 (0–15) • MAX_SYSCALL = 5
+        </span>
+        <button id="theme-btn" class="btn" onclick="toggleTheme()">Dark Mode</button>
+      </div>
+    </header>
+
+    <!-- MAIN ARCHITECTURE SVG -->
+    <section class="card">
+      <div class="svg-scroll">
+        <div class="svg-wrap">
+          <svg viewBox="0 0 1080 650">
+            <defs>
+              <marker id="arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--red)"/>
+              </marker>
+              <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--blue)"/>
+              </marker>
+              <marker id="arr-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)"/>
+              </marker>
+              <marker id="arr-i" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--indigo)"/>
+              </marker>
+            </defs>
+
+            <!-- ==================== ZONE 1: BARE-METAL HARD REAL-TIME ISR ==================== -->
+            <rect x="14" y="14" width="1052" height="158" rx="12" fill="var(--red-bg)" stroke="var(--red)" stroke-width="2"/>
+            <text x="30" y="38" font-size="13.5" font-weight="700" fill="var(--red)">
+              HARD REAL-TIME BARE-METAL ISR DOMAIN  —  NVIC Priority 1–3 (Above FreeRTOS • Never Masked • NO FreeRTOS API Calls!)
+            </text>
+            <text x="1050" y="38" text-anchor="end" font-size="12" font-family="monospace" font-weight="700" fill="var(--red)">
+              8 kHz (125 µs period)
+            </text>
+
+            <!-- Pipeline arrows -->
+            <line x1="226" y1="102" x2="274" y2="102" stroke="var(--red)" stroke-width="2.2" marker-end="url(#arr-r)"/>
+            <line x1="482" y1="102" x2="530" y2="102" stroke="var(--red)" stroke-width="2.2" marker-end="url(#arr-r)"/>
+            <line x1="794" y1="102" x2="842" y2="102" stroke="var(--red)" stroke-width="2.2" marker-end="url(#arr-r)"/>
+
+            <!-- Box 1: EXTI3 -->
+            <rect x="30" y="58" width="196" height="88" rx="8" fill="var(--card)" stroke="var(--red)" stroke-width="1.8"/>
+            <text x="128" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="var(--fg)">MPU-6000 EXTI3 ISR</text>
+            <text x="128" y="99" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--red)">PC3 • NVIC Prio 1</text>
+            <text x="128" y="118" text-anchor="middle" font-size="12" fill="var(--muted)">8 kHz DATA_RDY trigger</text>
+            <text x="128" y="135" text-anchor="middle" font-size="12" fill="var(--muted)">Starts SPI1 DMA burst</text>
+
+            <!-- Box 2: SPI1 DMA -->
+            <rect x="276" y="58" width="206" height="88" rx="8" fill="var(--card)" stroke="var(--red)" stroke-width="1.8"/>
+            <text x="379" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="var(--fg)">SPI1 DMA Complete ISR</text>
+            <text x="379" y="99" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--red)">DMA2 S2/S5 • NVIC Prio 2</text>
+            <text x="379" y="118" text-anchor="middle" font-size="12" fill="var(--muted)">MPU-6000 gyro (+accel @1kHz)</text>
+            <text x="379" y="135" text-anchor="middle" font-size="12" fill="var(--muted)">CW270° align + Bias + LPF</text>
+
+            <!-- Box 3: 8kHz PID + Mixer -->
+            <rect x="532" y="58" width="262" height="88" rx="8" fill="var(--card)" stroke="var(--red)" stroke-width="1.8"/>
+            <text x="663" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="var(--fg)">8 kHz Rate PID + Quad-X Mixer</text>
+            <text x="663" y="99" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--red)">Runs in DMA ISR (or Prio 3 SW IRQ)</text>
+            <text x="663" y="118" text-anchor="middle" font-size="12" fill="var(--muted)">Rate PID (P/I/D) + Desat Mixer</text>
+            <text x="663" y="135" text-anchor="middle" font-size="12" fill="var(--muted)">Enforces armed / failsafe gate</text>
+
+            <!-- Box 4: ESC DMA -->
+            <rect x="844" y="58" width="206" height="88" rx="8" fill="var(--card)" stroke="var(--red)" stroke-width="1.8"/>
+            <text x="947" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="var(--fg)">ESC Output (DShot600)</text>
+            <text x="947" y="99" text-anchor="middle" font-size="12" font-family="monospace" fill="var(--red)">PC6–PC9 • TIM3 / TIM8 DMA</text>
+            <text x="947" y="118" text-anchor="middle" font-size="12" fill="var(--muted)">4× Spedix GS30 30A</text>
+            <text x="947" y="135" text-anchor="middle" font-size="12" fill="var(--muted)">26.7 µs frame • Zero CPU wait</text>
+
+            <!-- ==================== SHARED DATA BOUNDARY (USER DESIGN ZONE) ==================== -->
+            <rect x="14" y="190" width="1052" height="58" rx="10" fill="var(--sub)" stroke="var(--muted)" stroke-width="1.8" stroke-dasharray="7 5"/>
+            <text x="540" y="213" text-anchor="middle" font-size="13" font-weight="700" fill="var(--fg)">
+              ISR ↔ FreeRTOS SHARED DATA BOUNDARY  (Your Design Area: Lock-Free / Double Buffer / Atomic / Ring Buffer)
+            </text>
+            <text x="540" y="234" text-anchor="middle" font-size="12" fill="var(--muted)">
+              IN to 8 kHz ISR: RC Setpoints, Flight Mode, Armed Flag, Outer-Angle Target   |   OUT from 8 kHz ISR: Gyro/Accel Samples, PID/Motor State → Estimator, OSD &amp; Logger
+            </text>
+
+            <!-- Boundary crossing arrows -->
+            <line x1="170" y1="274" x2="170" y2="174" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arr-m)"/>
+            <line x1="420" y1="174" x2="420" y2="274" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arr-m)"/>
+            <line x1="660" y1="274" x2="660" y2="174" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arr-m)"/>
+            <line x1="890" y1="174" x2="890" y2="274" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arr-m)"/>
+
+            <!-- ==================== ZONE 2: FREERTOS TASK DOMAIN ==================== -->
+            <rect x="14" y="268" width="1052" height="368" rx="12" fill="var(--blue-bg)" stroke="var(--blue)" stroke-width="2"/>
+            <text x="30" y="292" font-size="13.5" font-weight="700" fill="var(--blue)">
+              FREERTOS DOMAIN  —  NVIC Priority 5–15 (configMAX_SYSCALL_INTERRUPT_PRIORITY = 5  •  configTICK_RATE_HZ = 1000 Hz)
+            </text>
+
+            <!-- ROW 1: HIGH & MED PRIORITY TASKS -->
+            <!-- RcRxTask -->
+            <rect x="30" y="310" width="234" height="108" rx="8" fill="var(--card)" stroke="var(--amber)" stroke-width="1.8"/>
+            <text x="42" y="332" font-size="13" font-weight="700" fill="var(--fg)">RcRxTask</text>
+            <text x="252" y="332" text-anchor="end" font-size="11.5" font-family="monospace" font-weight="700" fill="var(--amber)">Prio 4 (High)</text>
+            <text x="42" y="352" font-size="12" font-family="monospace" fill="var(--amber)">Event (~111 Hz SBUS / 500 Hz CRSF)</text>
+            <text x="42" y="372" font-size="12" fill="var(--muted)">USART2 RX+IDLE ISR (NVIC Prio 6)</text>
+            <text x="42" y="390" font-size="12" fill="var(--muted)">RcBackend (SBUS → CRSF portable)</text>
+            <text x="42" y="408" font-size="12" fill="var(--muted)">Scales sticks, deadband, mode, RSSI</text>
+
+            <!-- SystemSafetyTask -->
+            <rect x="282" y="310" width="234" height="108" rx="8" fill="var(--card)" stroke="var(--amber)" stroke-width="1.8"/>
+            <text x="294" y="332" font-size="13" font-weight="700" fill="var(--fg)">SystemSafetyTask</text>
+            <text x="504" y="332" text-anchor="end" font-size="11.5" font-family="monospace" font-weight="700" fill="var(--amber)">Prio 4 (High)</text>
+            <text x="294" y="352" font-size="12" font-family="monospace" fill="var(--amber)">50–100 Hz (10–20 ms)</text>
+            <text x="294" y="372" font-size="12" fill="var(--muted)">Arm/Disarm &amp; Failsafe state machine</text>
+            <text x="294" y="390" font-size="12" fill="var(--muted)">ADC1 VBAT/CURR/RSSI (PC5/PC4/PB1)</text>
+            <text x="294" y="408" font-size="12" fill="var(--muted)">Status LED (PB9) &amp; Beeper (PC13)</text>
+
+            <!-- Estimator & Baro Task -->
+            <rect x="534" y="310" width="248" height="108" rx="8" fill="var(--card)" stroke="var(--teal)" stroke-width="1.8"/>
+            <text x="546" y="332" font-size="13" font-weight="700" fill="var(--fg)">Estimator / BaroTask</text>
+            <text x="770" y="332" text-anchor="end" font-size="11.5" font-family="monospace" font-weight="700" fill="var(--teal)">Prio 3 (Med)</text>
+            <text x="546" y="352" font-size="12" font-family="monospace" fill="var(--teal)">Attitude 250–1kHz • Baro 25 Hz</text>
+            <text x="546" y="372" font-size="12" fill="var(--muted)">Complementary / Mahony attitude q</text>
+            <text x="546" y="390" font-size="12" fill="var(--muted)">Angle outer P-loop setpoint</text>
+            <text x="546" y="408" font-size="12" fill="var(--muted)">I2C1 BMP280 (PB6/PB7, 0x76)</text>
+
+            <!-- OsdTask -->
+            <rect x="800" y="310" width="250" height="108" rx="8" fill="var(--card)" stroke="var(--purple)" stroke-width="1.8"/>
+            <text x="812" y="332" font-size="13" font-weight="700" fill="var(--fg)">OsdTask</text>
+            <text x="1038" y="332" text-anchor="end" font-size="11.5" font-family="monospace" font-weight="700" fill="var(--purple)">Prio 2 (Low-Med)</text>
+            <text x="812" y="352" font-size="12" font-family="monospace" fill="var(--purple)">10–30 Hz (33–100 ms)</text>
+            <text x="812" y="372" font-size="12" fill="var(--muted)">Virtual char grid UI (rows × cols)</text>
+            <text x="812" y="390" font-size="12" fill="var(--muted)">OsdBackend: SPI2 AT7456E (PB10)</text>
+            <text x="812" y="408" font-size="12" fill="var(--muted)">Portable → UART MSP DisplayPort</text>
+
+            <!-- ROW 2: LOW PRIORITY TASKS & MULTI-SINK LOGGER -->
+            <!-- VtxTask -->
+            <rect x="30" y="446" width="234" height="100" rx="8" fill="var(--card)" stroke="var(--blue)" stroke-width="1.8"/>
+            <text x="42" y="468" font-size="13" font-weight="700" fill="var(--fg)">VtxTask</text>
+            <text x="252" y="468" text-anchor="end" font-size="11.5" font-family="monospace" font-weight="700" fill="var(--blue)">Prio 1 (Low)</text>
+            <text x="42" y="488" font-size="12" font-family="monospace" fill="var(--blue)">On-demand / 1–2 Hz</text>
+            <text x="42" y="508" font-size="12" fill="var(--muted)">USART3 TX3 (PC10) 9600 8N1</text>
+            <text x="42" y="528" font-size="12" fill="var(--muted)">IRC Tramp HV (band/ch/power/temp)</text>
+
+            <!-- COMPOSITION LOGGING SUBSYSTEM -->
+            <rect x="282" y="442" width="768" height="176" rx="10" fill="var(--indigo-bg)" stroke="var(--indigo)" stroke-width="1.8"/>
+            <text x="296" y="464" font-size="13" font-weight="700" fill="var(--indigo)">
+              LOGGING SUBSYSTEM (Composition) — Logger : ILogger + RingBuffer + LogTask + Injected ILogSink
+            </text>
+
+            <!-- 1. Logger : ILogger + RingBuffer -->
+            <rect x="296" y="476" width="226" height="130" rx="8" fill="var(--card)" stroke="var(--indigo)" stroke-width="1.8"/>
+            <text x="409" y="497" text-anchor="middle" font-size="13" font-weight="700" fill="var(--fg)">Logger : ILogger</text>
+            <text x="409" y="514" text-anchor="middle" font-size="11.5" fill="var(--muted)">Log(const drone_LogPacket&amp;)</text>
+            <rect x="308" y="524" width="202" height="44" rx="6" fill="var(--sub)" stroke="var(--indigo)" stroke-dasharray="4 3"/>
+            <text x="409" y="542" text-anchor="middle" font-size="11.5" font-family="monospace" font-weight="700" fill="var(--indigo)">RingBuffer&lt;LogPacket&gt;</text>
+            <text x="409" y="559" text-anchor="middle" font-size="11" fill="var(--muted)">Non-blocking push (drop if full)</text>
+            <text x="409" y="590" text-anchor="middle" font-size="11.5" font-family="monospace" fill="var(--muted)">TextLog | TelemetryFrame</text>
+
+            <!-- Arrow 1: RingBuffer -> LogTask -->
+            <line x1="522" y1="541" x2="554" y2="541" stroke="var(--indigo)" stroke-width="2.2" marker-end="url(#arr-i)"/>
+            <text x="538" y="532" text-anchor="middle" font-size="11" font-weight="700" fill="var(--indigo)">pop</text>
+
+            <!-- 2. LogTask (Execution + Nanopb encode) -->
+            <rect x="556" y="476" width="192" height="130" rx="8" fill="var(--card)" stroke="var(--indigo)" stroke-width="1.8"/>
+            <text x="652" y="497" text-anchor="middle" font-size="13" font-weight="700" fill="var(--fg)">LogTask (Prio 1)</text>
+            <text x="652" y="516" text-anchor="middle" font-size="11.5" fill="var(--muted)">FreeRTOS drain loop</text>
+            <rect x="568" y="526" width="168" height="38" rx="6" fill="var(--sub)" stroke="var(--border)"/>
+            <text x="652" y="543" text-anchor="middle" font-size="11.5" font-family="monospace" font-weight="700" fill="var(--fg)">pb_encode_delimited</text>
+            <text x="652" y="558" text-anchor="middle" font-size="11" fill="var(--muted)">Nanopb → byte stream</text>
+            <text x="652" y="588" text-anchor="middle" font-size="11.5" font-family="monospace" fill="var(--indigo)">sink_.Write(span)</text>
+
+            <!-- Arrow 2: LogTask -> Injected ILogSink -->
+            <line x1="748" y1="541" x2="800" y2="541" stroke="var(--indigo)" stroke-width="2.2" marker-end="url(#arr-i)"/>
+            <text x="774" y="531" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--indigo)">ILogSink</text>
+
+            <!-- 3. Injected ILogSink container -->
+            <rect x="802" y="476" width="236" height="130" rx="8" fill="var(--card)" stroke="var(--indigo)" stroke-width="1.6" stroke-dasharray="5 3"/>
+            <text x="920" y="493" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--indigo)">Injected ILogSink (1 active)</text>
+
+            <!-- Sink A: UartLogSink -->
+            <rect x="812" y="501" width="216" height="46" rx="6" fill="var(--green-bg)" stroke="var(--green)" stroke-width="1.5"/>
+            <text x="822" y="519" font-size="12" font-weight="700" fill="var(--fg)">UartLogSink</text>
+            <text x="1018" y="519" text-anchor="end" font-size="10.5" font-weight="700" fill="var(--green)">1st: if en</text>
+            <text x="822" y="537" font-size="11" font-family="monospace" fill="var(--green)">USART1 (PA9/PA10 • DMA2 S7)</text>
+
+            <!-- Sink B: SdLogSink -->
+            <rect x="812" y="553" width="216" height="46" rx="6" fill="var(--sub)" stroke="var(--indigo)" stroke-width="1.5"/>
+            <text x="822" y="571" font-size="12" font-weight="700" fill="var(--fg)">SdLogSink</text>
+            <text x="1018" y="571" text-anchor="end" font-size="10.5" font-weight="700" fill="var(--indigo)">2nd: else</text>
+            <text x="822" y="589" font-size="11" font-family="monospace" fill="var(--indigo)">FatFs + SPI3 (PB3–5, PC1)</text>
+
+            <!-- FreeRTOS Idle / Stack note -->
+            <rect x="30" y="560" width="234" height="58" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.4" stroke-dasharray="5 3"/>
+            <text x="42" y="582" font-size="12" font-weight="700" fill="var(--fg)">IdleTask (Prio 0)</text>
+            <text x="42" y="601" font-size="12" fill="var(--muted)">CPU load stats / stack watermark check</text>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- TASK & PRIORITY TABLE -->
+    <section class="card">
+      <h2>Execution Contexts, Priorities &amp; Open Data-Sharing Worksheet</h2>
+      <p class="muted" style="margin-bottom:10px;">
+        Priorities below use FreeRTOS convention (higher number = higher priority) and Cortex-M NVIC convention (lower number = higher hardware urgency). Fill in the right column as you design your IPC / synchronization.
+      </p>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:18%;">Context / Task</th>
+              <th style="width:14%;">Priority</th>
+              <th style="width:14%;">Frequency</th>
+              <th style="width:24%;">Hardware &amp; Buses</th>
+              <th style="width:30%;">Data Sharing / Sync (Your Design)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>MPU6000 EXTI + SPI1 DMA + PID + ESC</strong></td>
+              <td><span class="pill p-isr">NVIC Prio 1–3</span><br><span class="muted">Above RTOS</span></td>
+              <td class="mono">8,000 Hz<br><span class="muted">(125 µs)</span></td>
+              <td class="mono">PC3 EXTI, SPI1 (DMA2 S2/S5), TIM3/8 (PC6–PC9)</td>
+              <td><span class="tbd">TBD: Lock-free snapshot in/out? Decimation to Logger?</span></td>
+            </tr>
+            <tr>
+              <td><strong>RcRxTask</strong></td>
+              <td><span class="pill p-high">RTOS Prio 4</span><br><span class="muted">ISR: NVIC 6</span></td>
+              <td class="mono">~111 Hz SBUS<br><span class="muted">(250–1k CRSF)</span></td>
+              <td class="mono">USART2 RX (PA3, DMA1 S5 + IDLE IRQ)</td>
+              <td><span class="tbd">TBD: TaskNotify from UART ISR → shared RC struct</span></td>
+            </tr>
+            <tr>
+              <td><strong>SystemSafetyTask</strong></td>
+              <td><span class="pill p-high">RTOS Prio 4</span></td>
+              <td class="mono">50–100 Hz</td>
+              <td class="mono">ADC1 (PC5/PC4/PB1), PB9 LED, PC13 Beeper</td>
+              <td><span class="tbd">TBD: Atomic armed/failsafe flags + RC timeout check</span></td>
+            </tr>
+            <tr>
+              <td><strong>Estimator / BaroTask</strong></td>
+              <td><span class="pill p-med">RTOS Prio 3</span></td>
+              <td class="mono">250–1kHz / 25 Hz</td>
+              <td class="mono">I2C1 BMP280 (PB6/PB7, 0x76)</td>
+              <td><span class="tbd">TBD: Accel/gyro feed from ISR → attitude &amp; alt out</span></td>
+            </tr>
+            <tr>
+              <td><strong>OsdTask</strong></td>
+              <td><span class="pill p-lowm">RTOS Prio 2</span></td>
+              <td class="mono">10–30 Hz</td>
+              <td class="mono">SPI2 AT7456E (PB10/13–15) or UART MSP DP</td>
+              <td><span class="tbd">TBD: Read-only telemetry snapshot (VBAT/RSSI/mode)</span></td>
+            </tr>
+            <tr>
+              <td><strong>VtxTask</strong></td>
+              <td><span class="pill p-low">RTOS Prio 1</span></td>
+              <td class="mono">On-demand / 1 Hz</td>
+              <td class="mono">USART3 TX3 (PC10, 9600 8N1 half-duplex)</td>
+              <td><span class="tbd">TBD: Command queue (band/ch/power) + status out</span></td>
+            </tr>
+            <tr>
+              <td><strong>LogTask</strong><br><span class="muted">(inside <code>Logger : ILogger</code>)</span></td>
+              <td><span class="pill p-low">RTOS Prio 1</span></td>
+              <td class="mono">Continuous drain</td>
+              <td class="mono">Injected <code>ILogSink</code>: <code>UartLogSink</code> (USART1) else <code>SdLogSink</code> (FatFs + SPI3)</td>
+              <td><span class="tbd">TBD: RingBuffer sync (ISR + multi-task), drop counter, f_sync policy</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="notes-grid">
+        <div class="note-box">
+          <h3>Design Question 1: ISR ↔ Task Boundary</h3>
+          <p class="muted">Since the 8 kHz ISR runs above <code>MAX_SYSCALL</code>, it cannot take FreeRTOS mutexes or queues. Decide how tasks publish RC/armed state to the ISR (e.g., atomic struct / double buffer / sequence lock) and how the ISR publishes sensor/PID samples out.</p>
+        </div>
+        <div class="note-box">
+          <h3>Design Question 2: Logger Composition &amp; RingBuffer</h3>
+          <p class="muted"><code>Logger : ILogger</code> owns a <code>RingBuffer&lt;drone_LogPacket&gt;</code>, a FreeRTOS <code>LogTask</code> (runs <code>pb_encode_delimited</code>), and an injected <code>ILogSink</code> (<code>UartLogSink</code> if enabled, else <code>SdLogSink</code>). Decide multi-producer synchronization into the ring buffer, buffer depth for SD erase stalls, and <code>Sync()</code> timing.</p>
+        </div>
+        <div class="note-box">
+          <h3>Design Question 3: Accel/Estimator Placement</h3>
+          <p class="muted">MPU-6000 accel updates at 1 kHz while gyro runs at 8 kHz. Decide whether to read accel every 8th ISR tick (1 kHz) and whether your attitude estimator runs inside the ISR (decimated) or in <code>EstimatorTask</code>.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+<script>
+function toggleTheme() {
+  const root = document.documentElement;
+  const dark = root.getAttribute('data-theme') === 'dark';
+  root.setAttribute('data-theme', dark ? 'light' : 'dark');
+  document.getElementById('theme-btn').textContent = dark ? 'Dark Mode' : 'Light Mode';
+}
+if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+  document.documentElement.setAttribute('data-theme', 'dark');
+  document.getElementById('theme-btn').textContent = 'Light Mode';
+}
+</script>
+</body>
+</html>
